@@ -1,0 +1,48 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Store.Domain.Payments;
+
+namespace Store.Infrastructure.Persistence.Configurations;
+
+internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
+{
+    public void Configure(EntityTypeBuilder<Payment> builder)
+    {
+        builder.ToTable("Payments");
+        builder.HasKey(p => p.Id);
+        builder.Property(p => p.Id).ValueGeneratedNever();
+
+        builder.Property(p => p.OrderId).IsRequired();
+        builder.HasIndex(p => p.OrderId);
+
+        builder.Property(p => p.Method).IsRequired().HasMaxLength(50);
+
+        builder.Property(p => p.Status)
+            .HasConversion<int>()
+            .IsRequired();
+
+        builder.Property(p => p.RefusalReason).HasMaxLength(500);
+
+        builder.Property(p => p.CreatedAt)
+            .HasColumnType("timestamp with time zone")
+            .IsRequired();
+
+        builder.Property(p => p.ProcessedAt)
+            .HasColumnType("timestamp with time zone");
+
+        builder.OwnsOne(p => p.Amount, money =>
+        {
+            money.Property(m => m.Amount)
+                .HasColumnName("Amount_Amount")
+                .HasColumnType("numeric(18,2)")
+                .IsRequired();
+            money.Property(m => m.Currency)
+                .HasColumnName("Amount_Currency")
+                .HasMaxLength(3)
+                .IsRequired();
+        });
+        builder.Navigation(p => p.Amount).IsRequired();
+
+        builder.Ignore(p => p.DomainEvents);
+    }
+}

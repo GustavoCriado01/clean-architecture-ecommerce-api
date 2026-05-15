@@ -1,0 +1,41 @@
+## .NET
+bin/
+obj/
+*.user
+*.suo
+*.userprefs
+.vs/
+.vscode/
+.idea/
+*.swp
+
+## Build outputs
+[Dd]ebug/
+[Rr]elease/
+[Tt]est[Rr]esult*/
+[Pp]ublish/
+
+## Rider/JetBrains
+*.DotSettings.user
+
+## Logs
+*.log
+logs/
+
+## OS
+.DS_Store
+Thumbs.db
+
+## Local secrets
+*.pfx
+*.snk
+secrets.json
+appsettings.*.local.json
+.env
+.env.local
+
+## Uploads locais (dev)
+src/Store.Api/storage/
+
+## Claude Code (config local)
+.claude/
