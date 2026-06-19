@@ -21,8 +21,12 @@ builder.Host.UseSerilog((context, configuration) =>
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 
-// Sem HttpContext aqui — registra o stub "System" como autor das transições.
+// Sem HttpContext aqui — registra os stubs "System" dos contextos que, na API, vêm do
+// IHttpContextAccessor. Sem eles o container não resolve AdminAuditLogger (falha de DI).
 builder.Services.AddSingleton<ICurrentUserService, SystemCurrentUserService>();
+builder.Services.AddScoped<Store.Application.Abstractions.Auditing.IAdminAuditContext, SystemAdminAuditContext>();
+builder.Services.AddScoped<Store.Application.Abstractions.Auditing.IAdminAccessContext, SystemAdminAccessContext>();
+builder.Services.AddScoped<Store.Application.Abstractions.Services.IIdempotencyContext, SystemIdempotencyContext>();
 
 // ---- Hangfire ---------------------------------------------------------------
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
