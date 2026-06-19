@@ -51,7 +51,7 @@ public sealed class EndToEndFlowTests : IntegrationTestBase
         var email = UniqueEmail("e2e");
         var customerResponse = await Client.PostAsJsonAsync(
             "/api/customers",
-            new { Name = "Cliente E2E", Email = email });
+            new { Name = "Cliente E2E", Email = email, Phone = "11999999999" });
         customerResponse.StatusCode.Should().Be(HttpStatusCode.Created);
         var customerId = await ReadIdAsync(customerResponse);
 
@@ -102,11 +102,11 @@ public sealed class EndToEndFlowTests : IntegrationTestBase
         orderDto!.CustomerId.Should().Be(customerId);
         orderDto.Status.Should().Be(OrderStatus.Created);
 
-        // 8. Customer cria pagamento
+        // 8. Customer cria pagamento via Pix (não passa pelo vault → Pending).
         var paymentResponse = await Client.PostAsJsonAsync("/api/payments", new
         {
             OrderId = orderId,
-            Method = "CreditCard",
+            Method = "Pix",
         });
         paymentResponse.StatusCode.Should().Be(HttpStatusCode.Created);
         var paymentId = await ReadIdAsync(paymentResponse);

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Store.Api.Common;
 using Store.Application.Common;
 using Store.Application.Products.Commands;
 using Store.Application.Products.Dtos;
@@ -86,13 +87,15 @@ public sealed class ProductsEndpointsTests : IntegrationTestBase
     public async Task PutProduct_AdminUpdate_NoContent_AndPersists()
     {
         var categoryId = await CreateCategoryAsAdminAsync();
-        var productId = await CreateProductAsAdminAsync(categoryId);
+        var sku = UniqueSku("PUTONE");
+        var productId = await CreateProductAsAdminAsync(categoryId, sku: sku);
 
         AsAdmin();
         var response = await Client.PutAsJsonAsync($"/api/products/{productId}", new
         {
             Name = "Nome Atualizado",
             Description = "nova desc",
+            Sku = sku, // mantém o SKU atual
             Price = 250m,
             Currency = "BRL",
             PromotionalPrice = (decimal?)200m,
@@ -108,6 +111,57 @@ public sealed class ProductsEndpointsTests : IntegrationTestBase
         dto.EffectivePrice.Amount.Should().Be(200m);
     }
 
+    // BUGFIX SPRINT — SKU é editável (mantém atual ou troca por inédito).
+    [Fact]
+    public async Task PutProduct_ChangeSku_PersistsNewSku()
+    {
+        var categoryId = await CreateCategoryAsAdminAsync();
+        var oldSku = UniqueSku("OLDSKU");
+        var newSku = UniqueSku("NEWSKU");
+        var productId = await CreateProductAsAdminAsync(categoryId, sku: oldSku);
+
+        AsAdmin();
+        var response = await Client.PutAsJsonAsync($"/api/products/{productId}", new
+        {
+            Name = "Nome Atualizado",
+            Description = "nova desc",
+            Sku = newSku,
+            Price = 100m,
+            Currency = "BRL",
+            PromotionalPrice = (decimal?)null,
+            CategoryId = categoryId,
+        });
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        Anonymous();
+        var dto = await Client.GetFromJsonAsync<ProductDto>($"/api/products/{productId}", JsonOptions);
+        dto!.Sku.Should().Be(newSku);
+    }
+
+    [Fact]
+    public async Task PutProduct_SkuOfAnotherProduct_Returns400()
+    {
+        var categoryId = await CreateCategoryAsAdminAsync();
+        var existingSku = UniqueSku("EXISTS");
+        await CreateProductAsAdminAsync(categoryId, sku: existingSku);
+
+        var targetSku = UniqueSku("TARGET");
+        var targetId = await CreateProductAsAdminAsync(categoryId, sku: targetSku);
+
+        AsAdmin();
+        var response = await Client.PutAsJsonAsync($"/api/products/{targetId}", new
+        {
+            Name = "Tentativa",
+            Description = "x",
+            Sku = existingSku, // duplica SKU
+            Price = 100m,
+            Currency = "BRL",
+            PromotionalPrice = (decimal?)null,
+            CategoryId = categoryId,
+        });
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     [Fact]
     public async Task PatchStock_Increase_UpdatesStock()
     {
@@ -117,7 +171,7 @@ public sealed class ProductsEndpointsTests : IntegrationTestBase
         AsAdmin();
         var response = await Client.PatchAsJsonAsync(
             $"/api/products/{productId}/stock",
-            new { Quantity = 7, Adjustment = (int)StockAdjustment.Increase });
+            new { Quantity = 7, Adjustment = (int)StockAdjustment.Increase, Reason = "Entrada de mercadoria" });
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         Anonymous();
@@ -134,7 +188,7 @@ public sealed class ProductsEndpointsTests : IntegrationTestBase
         AsAdmin();
         var response = await Client.PatchAsJsonAsync(
             $"/api/products/{productId}/stock",
-            new { Quantity = 100, Adjustment = (int)StockAdjustment.Decrease });
+            new { Quantity = 100, Adjustment = (int)StockAdjustment.Decrease, Reason = "Correção de inventário" });
 
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
@@ -180,15 +234,15 @@ public sealed class ProductsEndpointsTests : IntegrationTestBase
         await CreateProductAsAdminAsync(categoryId, sku: sku2);
 
         Anonymous();
-        var list = await Client.GetFromJsonAsync<PagedResult<ProductSummaryDto>>(
+        var list = await Client.GetFromJsonAsync<PagedResponse<ProductSummaryDto>>(
             "/api/products?page=1&pageSize=50", JsonOptions);
-        list!.Items.Count.Should().BeGreaterThanOrEqualTo(2);
+        list!.Data.Count.Should().BeGreaterThanOrEqualTo(2);
 
-        var search = await Client.GetFromJsonAsync<PagedResult<ProductSummaryDto>>(
+        var search = await Client.GetFromJsonAsync<PagedResponse<ProductSummaryDto>>(
             $"/api/products/search?categoryId={categoryId}&isActive=true&page=1&pageSize=50", JsonOptions);
-        search!.Items.Should().OnlyContain(p => p.CategoryId == categoryId);
-        search.Items.Should().Contain(p => p.Sku == sku1);
-        search.Items.Should().Contain(p => p.Sku == sku2);
+        search!.Data.Should().OnlyContain(p => p.CategoryId == categoryId);
+        search.Data.Should().Contain(p => p.Sku == sku1);
+        search.Data.Should().Contain(p => p.Sku == sku2);
     }
 
     [Fact]
@@ -225,5 +279,61 @@ public sealed class ProductsEndpointsTests : IntegrationTestBase
         });
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    // BUGFIX SPRINT — bug 2: endpoint de autocomplete de SKUs.
+    [Fact]
+    public async Task GetSkusSearch_Admin_ReturnsMatchingSkus()
+    {
+        var categoryId = await CreateCategoryAsAdminAsync();
+        var sku = UniqueSku("AUTOCMP");
+        await CreateProductAsAdminAsync(categoryId, sku: sku);
+
+        AsAdmin();
+        var prefix = sku[..6]; // primeiros 6 chars devem matchear via ILike
+        var response = await Client.GetAsync($"/api/products/skus/search?term={prefix}&limit=5");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var matches = await response.Content.ReadFromJsonAsync<List<string>>(JsonOptions);
+        matches.Should().NotBeNull();
+        matches!.Should().Contain(sku);
+    }
+
+    [Fact]
+    public async Task GetSkusSearch_Anonymous_Returns401()
+    {
+        Anonymous();
+        var response = await Client.GetAsync("/api/products/skus/search?term=X");
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    // BUGFIX SPRINT — endpoint paginado para o SkuCombobox no admin.
+    [Fact]
+    public async Task GetSkus_Admin_ReturnsPagedPayloadWithProductMetadata()
+    {
+        var categoryId = await CreateCategoryAsAdminAsync();
+        var sku = UniqueSku("RICH");
+        await CreateProductAsAdminAsync(categoryId, sku: sku);
+
+        AsAdmin();
+        var prefix = sku[..6];
+        var response = await Client.GetAsync($"/api/products/skus?search={prefix}&page=1&pageSize=10");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var page = await response.Content.ReadFromJsonAsync<PagedResponse<SkuSuggestionDto>>(JsonOptions);
+        page.Should().NotBeNull();
+        page!.Data.Should().Contain(p => p.Sku == sku);
+
+        var match = page.Data.First(p => p.Sku == sku);
+        match.ProductId.Should().NotBeEmpty();
+        match.ProductName.Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task GetSkus_Anonymous_Returns401()
+    {
+        Anonymous();
+        var response = await Client.GetAsync("/api/products/skus?search=ABC&page=1&pageSize=10");
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 }

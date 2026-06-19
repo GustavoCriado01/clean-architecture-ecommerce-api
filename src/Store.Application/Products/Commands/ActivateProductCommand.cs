@@ -1,7 +1,9 @@
 using FluentValidation;
+using Store.Application.Abstractions.Auditing;
 using Store.Application.Abstractions.Messaging;
 using Store.Application.Abstractions.Persistence;
 using Store.Application.Common;
+using Store.Domain.Auditing;
 using Store.Domain.Products;
 
 namespace Store.Application.Products.Commands;
@@ -19,15 +21,18 @@ internal sealed class ActivateProductCommandValidator : AbstractValidator<Activa
 internal sealed class ActivateProductCommandHandler : ICommandHandler<ActivateProductCommand>
 {
     private readonly IProductRepository _products;
+    private readonly IAdminAuditLogger _audit;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IValidator<ActivateProductCommand> _validator;
 
     public ActivateProductCommandHandler(
         IProductRepository products,
+        IAdminAuditLogger audit,
         IUnitOfWork unitOfWork,
         IValidator<ActivateProductCommand> validator)
     {
         _products = products;
+        _audit = audit;
         _unitOfWork = unitOfWork;
         _validator = validator;
     }
@@ -41,6 +46,15 @@ internal sealed class ActivateProductCommandHandler : ICommandHandler<ActivatePr
 
         product.Activate();
         _products.Update(product);
+
+        await _audit.LogAsync(
+            AdminAuditAction.ProductActivated,
+            AuditedEntityType.Product,
+            product.Id.ToString(),
+            product.Name,
+            $"Produto \"{product.Name}\" ativado.",
+            cancellationToken: cancellationToken);
+
         await _unitOfWork.SaveChangesAsync(cancellationToken);
     }
 }

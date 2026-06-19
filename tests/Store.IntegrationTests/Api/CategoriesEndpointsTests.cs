@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Store.Application.Categories.Dtos;
+using Store.Application.Products.Dtos;
 
 namespace Store.IntegrationTests.Api;
 
@@ -116,5 +117,39 @@ public sealed class CategoriesEndpointsTests : IntegrationTestBase
         var list = await Client.GetFromJsonAsync<List<CategoryDto>>("/api/categories", JsonOptions);
         list.Should().NotBeNull();
         list!.Should().Contain(c => c.Slug == slug);
+    }
+
+    // BUGFIX SPRINT — bug 1: o cascade categoria → produtos deve ocorrer no mesmo
+    // request HTTP (transação Application), sem precisar de chamadas adicionais.
+    [Fact]
+    public async Task DeactivateCategory_CascadesToActiveProducts()
+    {
+        var categoryId = await CreateCategoryAsAdminAsync(UniqueSlug("cascade-off"));
+        var productId = await CreateProductAsAdminAsync(categoryId);
+
+        AsAdmin();
+        var response = await Client.PatchAsync($"/api/categories/{categoryId}/deactivate", null);
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        Anonymous();
+        var product = await Client.GetFromJsonAsync<ProductDto>($"/api/products/{productId}", JsonOptions);
+        product!.IsActive.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ActivateCategory_CascadesReactivationToProducts()
+    {
+        var categoryId = await CreateCategoryAsAdminAsync(UniqueSlug("cascade-on"));
+        var productId = await CreateProductAsAdminAsync(categoryId);
+
+        AsAdmin();
+        (await Client.PatchAsync($"/api/categories/{categoryId}/deactivate", null))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await Client.PatchAsync($"/api/categories/{categoryId}/activate", null))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        Anonymous();
+        var product = await Client.GetFromJsonAsync<ProductDto>($"/api/products/{productId}", JsonOptions);
+        product!.IsActive.Should().BeTrue();
     }
 }

@@ -14,6 +14,14 @@ public class CouponTests
         act.Should().Throw<DomainException>();
     }
 
+    // ADR-044 — percentual deve estar entre 1 e 100 (zero não desconta nada).
+    [Fact]
+    public void Constructor_PercentageZero_Throws()
+    {
+        var act = () => new Coupon("X", CouponType.Percentage, 0m);
+        act.Should().Throw<DomainException>();
+    }
+
     [Fact]
     public void Constructor_FixedNonPositive_Throws()
     {
@@ -88,6 +96,30 @@ public class CouponTests
     {
         var c = FixedCoupon(amount: 200m);
         c.CalculateDiscount(new Money(100m)).Should().Be(new Money(100m));
+    }
+
+    // BUGFIX SPRINT — bug 4: garantir Total = Subtotal + Frete − Desconto e que
+    // Desconto nunca passe do permitido pelo cupom. Cobre os 4 cenários pedidos.
+    [Fact]
+    public void CalculateDiscount_FixedEqualsSubtotal_ReturnsSubtotal()
+    {
+        var c = FixedCoupon(amount: 100m);
+        c.CalculateDiscount(new Money(100m)).Should().Be(new Money(100m));
+    }
+
+    [Fact]
+    public void CalculateDiscount_PercentageHundred_ReturnsSubtotal()
+    {
+        var c = PercentageCoupon(percent: 100m);
+        c.CalculateDiscount(new Money(80m)).Should().Be(new Money(80m));
+    }
+
+    [Fact]
+    public void CalculateDiscount_PercentageRounds_HalfUp()
+    {
+        var c = PercentageCoupon(percent: 33m);
+        // 99.99 * 33/100 = 32.9967 → arredonda para 33.00
+        c.CalculateDiscount(new Money(99.99m)).Should().Be(new Money(33.00m));
     }
 
     [Fact]

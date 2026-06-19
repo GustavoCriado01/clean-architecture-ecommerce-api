@@ -8,4 +8,7 @@ public sealed record CartItemDto(
     string ProductName,
     MoneyDto UnitPrice,
     int Quantity,
-    MoneyDto LineTotal);
+    MoneyDto LineTotal,
+    // Delete lógico (ADR-038): false quando o produto foi removido/inativado após
+    // entrar no carrinho. A Store deve exigir revisão e bloquear o checkout.
+    bool IsAvailable = true);

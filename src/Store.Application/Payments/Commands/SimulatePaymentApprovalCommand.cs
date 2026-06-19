@@ -1,9 +1,10 @@
 using FluentValidation;
+using Store.Application.Abstractions.Auditing;
 using Store.Application.Abstractions.Messaging;
 using Store.Application.Abstractions.Persistence;
-using Store.Application.Abstractions.Services;
 using Store.Application.Common;
-using Store.Domain.Orders;
+using Store.Application.Payments.Services;
+using Store.Domain.Auditing;
 using Store.Domain.Payments;
 
 namespace Store.Application.Payments.Commands;
@@ -18,25 +19,29 @@ internal sealed class SimulatePaymentApprovalCommandValidator : AbstractValidato
     }
 }
 
+// ADR-034 — a aprovação manual passa pela MESMA regra do checkout/webhook
+// (IPaymentApprovalService): consome reserva + paga + cria frete no caminho feliz;
+// no caminho de inconsistência (pedido já cancelado/expirado) NÃO reabre o pedido,
+// registra issue e tenta estorno automático.
 internal sealed class SimulatePaymentApprovalCommandHandler : ICommandHandler<SimulatePaymentApprovalCommand>
 {
+    private readonly IPaymentApprovalService _approval;
     private readonly IPaymentRepository _payments;
     private readonly IOrderRepository _orders;
-    private readonly IDateTimeProvider _clock;
-    private readonly IUnitOfWork _unitOfWork;
+    private readonly IAdminAuditLogger _audit;
     private readonly IValidator<SimulatePaymentApprovalCommand> _validator;
 
     public SimulatePaymentApprovalCommandHandler(
+        IPaymentApprovalService approval,
         IPaymentRepository payments,
         IOrderRepository orders,
-        IDateTimeProvider clock,
-        IUnitOfWork unitOfWork,
+        IAdminAuditLogger audit,
         IValidator<SimulatePaymentApprovalCommand> validator)
     {
+        _approval = approval;
         _payments = payments;
         _orders = orders;
-        _clock = clock;
-        _unitOfWork = unitOfWork;
+        _audit = audit;
         _validator = validator;
     }
 
@@ -46,15 +51,19 @@ internal sealed class SimulatePaymentApprovalCommandHandler : ICommandHandler<Si
 
         var payment = await _payments.GetByIdAsync(command.PaymentId, cancellationToken)
             ?? throw new NotFoundException(nameof(Payment), command.PaymentId);
+        var order = await _orders.GetByIdAsync(payment.OrderId, cancellationToken);
 
-        var order = await _orders.GetByIdAsync(payment.OrderId, cancellationToken)
-            ?? throw new NotFoundException(nameof(Order), payment.OrderId);
+        // Trilha administrativa (a issue eventual NÃO substitui a auditoria da ação).
+        // Encena o log; o IPaymentApprovalService comita a transação (mesmo DbContext).
+        await _audit.LogAsync(
+            AdminAuditAction.PaymentStatusChanged,
+            AuditedEntityType.Payment,
+            payment.Id.ToString(),
+            order?.OrderNumber,
+            $"Aprovação de pagamento do pedido #{order?.OrderNumber} processada manualmente.",
+            after: new { Action = "ApprovalRequested" },
+            cancellationToken: cancellationToken);
 
-        payment.Approve(_clock.UtcNow);
-        order.MarkAsPaid();
-
-        _payments.Update(payment);
-        _orders.Update(order);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        await _approval.ApproveAsync(new PaymentApprovalRequest(command.PaymentId), cancellationToken);
     }
 }

@@ -13,5 +13,9 @@ public sealed class CustomerMappingConfig : IRegister
             .Map(dest => dest.Addresses, src => src.Addresses
                 .Select(a => a.ToDto())
                 .ToList());
+
+        // OrdersCount não vem do agregado Customer — é computado no
+        // repositório (subquery) e setado pelo handler via construtor.
+        // Mapeamento aqui ficaria sempre 0, então é deixado fora.
     }
 }

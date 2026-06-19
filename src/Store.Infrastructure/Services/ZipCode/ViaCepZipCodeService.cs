@@ -8,11 +8,16 @@ namespace Store.Infrastructure.Services.ZipCode;
 internal sealed class ViaCepZipCodeService : IZipCodeService
 {
     private readonly HttpClient _http;
+    private readonly IResilienceExecutor _resilience;
     private readonly ILogger<ViaCepZipCodeService> _logger;
 
-    public ViaCepZipCodeService(HttpClient http, ILogger<ViaCepZipCodeService> logger)
+    public ViaCepZipCodeService(
+        HttpClient http,
+        IResilienceExecutor resilience,
+        ILogger<ViaCepZipCodeService> logger)
     {
         _http = http;
+        _resilience = resilience;
         _logger = logger;
     }
 
@@ -24,32 +29,38 @@ internal sealed class ViaCepZipCodeService : IZipCodeService
 
         try
         {
-            using var response = await _http.GetAsync($"{digits}/json/", cancellationToken);
-            if (response.StatusCode == HttpStatusCode.NotFound)
-                return null;
+            // ADR-039: timeout curto + retry transitório via pipeline "zipcode".
+            return await _resilience.ExecuteAsync(
+                ResiliencePipelines.ZipCode,
+                "viacep-lookup",
+                async token =>
+                {
+                    using var response = await _http.GetAsync($"{digits}/json/", token);
+                    if (response.StatusCode == HttpStatusCode.NotFound)
+                        return null;
 
-            response.EnsureSuccessStatusCode();
+                    // 5xx vira HttpRequestException (transitório → retry pela pipeline).
+                    response.EnsureSuccessStatusCode();
 
-            var payload = await response.Content.ReadFromJsonAsync<ViaCepResponse>(cancellationToken: cancellationToken);
-            if (payload is null || payload.Erro == true)
-                return null;
+                    var payload = await response.Content.ReadFromJsonAsync<ViaCepResponse>(cancellationToken: token);
+                    if (payload is null || payload.Erro == true)
+                        return null;
 
-            return new ZipCodeLookupResult(
-                ZipCode: digits,
-                Street: payload.Logradouro ?? string.Empty,
-                Neighborhood: payload.Bairro ?? string.Empty,
-                City: payload.Localidade ?? string.Empty,
-                State: payload.Uf ?? string.Empty,
-                Country: "Brasil");
+                    return new ZipCodeLookupResult(
+                        ZipCode: digits,
+                        Street: payload.Logradouro ?? string.Empty,
+                        Neighborhood: payload.Bairro ?? string.Empty,
+                        City: payload.Localidade ?? string.Empty,
+                        State: payload.Uf ?? string.Empty,
+                        Country: "Brasil");
+                },
+                cancellationToken);
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Falha ao consultar ViaCEP para {ZipCode}.", digits);
-            return null;
-        }
-        catch (TaskCanceledException ex)
-        {
-            _logger.LogWarning(ex, "Timeout ao consultar ViaCEP para {ZipCode}.", digits);
+            // ADR-039: CEP nunca bloqueia o checkout — fallback para preenchimento
+            // manual (retorna null). Apenas log técnico, sem issue operacional.
+            _logger.LogWarning(ex, "Falha/timeout ao consultar ViaCEP para {ZipCode} — fallback manual.", digits);
             return null;
         }
     }

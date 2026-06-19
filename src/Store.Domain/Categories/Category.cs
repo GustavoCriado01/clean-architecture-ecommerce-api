@@ -4,7 +4,7 @@ using Store.Domain.Exceptions;
 
 namespace Store.Domain.Categories;
 
-public sealed class Category : AggregateRoot
+public sealed class Category : AggregateRoot, ISoftDeletable
 {
     private static readonly Regex SlugPattern = new(
         @"^[a-z0-9]+(-[a-z0-9]+)*$",
@@ -13,6 +13,13 @@ public sealed class Category : AggregateRoot
     public string Name { get; private set; } = null!;
     public string Slug { get; private set; } = null!;
     public bool IsActive { get; private set; }
+
+    // Delete lógico (ADR-038). Categoria removida some da Store; não aceita novos
+    // produtos; é preservada para snapshots/histórico.
+    public bool IsDeleted { get; private set; }
+    public DateTime? DeletedAt { get; private set; }
+    public Guid? DeletedByAdminUserId { get; private set; }
+    public string? DeleteReason { get; private set; }
 
     private Category() { }
 
@@ -25,8 +32,40 @@ public sealed class Category : AggregateRoot
 
     public void Rename(string name) => SetName(name);
     public void ChangeSlug(string slug) => SetSlug(slug);
-    public void Activate() => IsActive = true;
+
+    public void Activate()
+    {
+        if (IsDeleted) throw new DomainException("Categoria removida não pode ser ativada. Restaure-a primeiro.");
+        IsActive = true;
+    }
+
     public void Deactivate() => IsActive = false;
+
+    /// <summary>
+    /// Delete lógico (ADR-038). A regra de "categoria sem produtos ativos" é
+    /// validada na camada de aplicação (precisa consultar produtos) antes daqui.
+    /// </summary>
+    public void SoftDelete(Guid adminUserId, string? reason, DateTime now)
+    {
+        if (adminUserId == Guid.Empty) throw new DomainException("Administrador é obrigatório para remover.");
+        if (IsDeleted) throw new DomainException("Categoria já está removida.");
+
+        IsDeleted = true;
+        DeletedAt = now;
+        DeletedByAdminUserId = adminUserId;
+        DeleteReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+    }
+
+    public void Restore(Guid adminUserId, DateTime now)
+    {
+        if (adminUserId == Guid.Empty) throw new DomainException("Administrador é obrigatório para restaurar.");
+        if (!IsDeleted) throw new DomainException("Categoria não está removida.");
+
+        IsDeleted = false;
+        DeletedAt = null;
+        DeletedByAdminUserId = null;
+        DeleteReason = null;
+    }
 
     private void SetName(string name)
     {

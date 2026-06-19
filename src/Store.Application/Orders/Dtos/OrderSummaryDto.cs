@@ -6,6 +6,7 @@ namespace Store.Application.Orders.Dtos;
 public sealed record OrderSummaryDto(
     Guid Id,
     string OrderNumber,
+    Guid CustomerId,
     MoneyDto Total,
     OrderStatus Status,
     DateTimeOffset CreatedAt);

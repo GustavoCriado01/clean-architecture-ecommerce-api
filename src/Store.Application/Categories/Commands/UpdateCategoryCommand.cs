@@ -1,7 +1,9 @@
 using FluentValidation;
+using Store.Application.Abstractions.Auditing;
 using Store.Application.Abstractions.Messaging;
 using Store.Application.Abstractions.Persistence;
 using Store.Application.Common;
+using Store.Domain.Auditing;
 
 namespace Store.Application.Categories.Commands;
 
@@ -20,15 +22,18 @@ internal sealed class UpdateCategoryCommandValidator : AbstractValidator<UpdateC
 internal sealed class UpdateCategoryCommandHandler : ICommandHandler<UpdateCategoryCommand>
 {
     private readonly ICategoryRepository _categories;
+    private readonly IAdminAuditLogger _audit;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IValidator<UpdateCategoryCommand> _validator;
 
     public UpdateCategoryCommandHandler(
         ICategoryRepository categories,
+        IAdminAuditLogger audit,
         IUnitOfWork unitOfWork,
         IValidator<UpdateCategoryCommand> validator)
     {
         _categories = categories;
+        _audit = audit;
         _unitOfWork = unitOfWork;
         _validator = validator;
     }
@@ -40,6 +45,9 @@ internal sealed class UpdateCategoryCommandHandler : ICommandHandler<UpdateCateg
         var category = await _categories.GetByIdAsync(command.CategoryId, cancellationToken)
             ?? throw new NotFoundException(nameof(Domain.Categories.Category), command.CategoryId);
 
+        var nameBefore = category.Name;
+        var slugBefore = category.Slug;
+
         var newSlug = command.Slug.Trim().ToLowerInvariant();
         if (!string.Equals(category.Slug, newSlug, StringComparison.Ordinal)
             && await _categories.ExistsBySlugAsync(newSlug, cancellationToken))
@@ -48,6 +56,17 @@ internal sealed class UpdateCategoryCommandHandler : ICommandHandler<UpdateCateg
         category.Rename(command.Name);
         category.ChangeSlug(newSlug);
         _categories.Update(category);
+
+        await _audit.LogAsync(
+            AdminAuditAction.CategoryUpdated,
+            AuditedEntityType.Category,
+            category.Id.ToString(),
+            category.Name,
+            $"Categoria \"{category.Name}\" atualizada.",
+            before: new { Name = nameBefore, Slug = slugBefore },
+            after: new { category.Name, Slug = newSlug },
+            cancellationToken: cancellationToken);
+
         await _unitOfWork.SaveChangesAsync(cancellationToken);
     }
 }

@@ -73,14 +73,15 @@ dotnet ef database update \
 
 ---
 
-## 4. Azure Blob Storage
+## 4. Object Storage
 
-O provider de storage é escolhido por `Storage:Provider`:
+O provider de storage é escolhido por `Storage:Provider` (ver guia completo em [STORAGE.md](STORAGE.md)):
 
-- `Local` (default em dev): grava em `Storage:LocalBasePath`.
+- `Local` (default em dev): grava em `Storage:LocalBasePath` e serve em `/uploads`.
+- `CloudflareR2` (**default de produção** desde a ADR-023): API compatível com S3, via AWS SDK.
 - `AzureBlob`: usa `Azure.Storage.Blobs` com a connection string em `Storage:AzureConnectionString`.
 
-Em `appsettings.Production.json`, `Provider` já está como `AzureBlob`. A connection string vem de env var (vazia no JSON).
+Em `appsettings.Production.json`, `Provider` está como `CloudflareR2`; as credenciais (`Storage:R2:*`) vêm de env var (vazias no JSON). Azure Blob continua suportado caso o deploy seja todo em Azure.
 
 ### Testar Azure Blob localmente (Azurite)
 
@@ -93,7 +94,7 @@ docker compose --profile azurite up -d
 Exporta as portas 10000-10002. Connection string típica:
 
 ```
-SUA_CHAVE AQUI
+DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEEHttiwgvjGTOiPNu2hp7n4G0VgM3qO1n0jZ2t5dRKBuFFuxJ7TILSp1MqgFmA==;BlobEndpoint=http://localhost:10000/devstoreaccount1;
 ```
 
 ### HealthCheck

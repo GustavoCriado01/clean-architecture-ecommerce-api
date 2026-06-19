@@ -58,8 +58,25 @@ Setas só apontam para dentro. Infrastructure implementa interfaces declaradas e
 | Order | `Order` | Sem itens → não pode criar; transições de status válidas (`Pending → Paid → Shipped → Delivered`; `Cancel` só antes de Shipped); cupom não pode gerar total negativo |
 | Payment | `Payment` | Transições: `Pending → Approved` ou `Pending → Refused`; aprova → publica `PaymentApprovedDomainEvent`, atualiza Order |
 | Coupon | `Coupon` | Expirado ou inativo não pode ser aplicado |
+| AdminUser | `AdminUser` | Identidade admin separada do Customer; 1 `AdminRole` por usuário (RBAC) |
+| InventoryMovement | `InventoryMovement` | Livro-razão IMUTÁVEL de estoque (movimentação física) |
+| AdminAuditLog | `AdminAuditLog` | Trilha IMUTÁVEL de AÇÕES administrativas (quem/o quê/recurso); só `Add` + leitura |
+| OperationalAlert | `OperationalAlert` | Notificação acionável deduplicada; `Raise/RegisterOccurrence/Reopen` (severidade só escala); ciclo Open→Acknowledged→Resolved/Ignored (ADR-041) |
+| FinancialReconciliationRun | `FinancialReconciliationRun` | Fechamento por período/provider; totais (bruto/líquido/taxa/estorno/diferença) + itens divergentes; `Start`/`Complete`/`Fail` (ADR-042) |
+| FinancialReconciliationItem | `FinancialReconciliationItem` (filho do Run) | Divergência classificada interno × gateway; `MarkReviewed`/`Ignore`/`Resolve` (ADR-042) |
 
-Cada raiz herda de `AggregateRoot`; eventos de domínio são acumulados em memória (`_domainEvents`) e podem ser lidos antes do commit do UoW.
+> **Saneamento diário (ADR-043):** `IConsistencyCheckService` (Application) é um *orquestrador*
+> sem estado próprio — reusa os serviços idempotentes (resiliência, reserva, frete, estorno,
+> issue, alerta) e lê lacunas via `IConsistencyCheckQueries` (Infra, read-only). Não é agregado
+> nem cria tabela; classifica cada inconsistência (`ConsistencyAction`) e loga o resumo.
+
+Cada raiz herda de `AggregateRoot` (ou `Entity` para os logs); eventos de domínio são acumulados em memória (`_domainEvents`) e podem ser lidos antes do commit do UoW.
+
+> **`AdminAuditLog` × `InventoryMovement`** (ADR-031): conceitos distintos. O
+> primeiro registra a **ação de negócio** do admin (ex.: "alterou o preço");
+> o segundo, a **movimentação física** de estoque (ex.: "reserva consumida").
+> A auditoria é registrada explicitamente nos use cases via `IAdminAuditLogger`
+> (Application), na mesma transação da ação, e é no-op para não-admin.
 
 ## Value Objects
 
@@ -185,3 +202,11 @@ Três caminhos:
    ```
 
 Detalhes de deploy em cloud: [cloud-azure.md](cloud-azure.md).
+
+## Observabilidade (ADR-049)
+
+Camada transversal de logs estruturados: `ICorrelationContext` (abstração na Application,
+`AsyncLocal` na Infrastructure) carrega o `correlationId` em HTTP e Worker; `LogFields`/`LogEvents`
+padronizam propriedades e nomes de evento; Serilog grava JSONL em arquivo por processo
+(`CompactJsonFormatter`). Domain permanece sem logging. Sanitização e helpers ficam na
+Infrastructure (`Observability/`). Detalhes em [observability.md](observability.md).

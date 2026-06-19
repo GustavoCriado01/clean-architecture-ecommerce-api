@@ -14,7 +14,7 @@ public sealed class CustomerValidatorTests : IDisposable
     public async Task CreateCustomer_Valid_Passes()
     {
         var validator = _host.Validator<CreateCustomerCommand>();
-        var cmd = new CreateCustomerCommand("Ana Silva", "ana@example.com");
+        var cmd = new CreateCustomerCommand("Ana Silva", "ana@example.com", "11999999999");
 
         var result = await validator.TestValidateAsync(cmd);
 
@@ -25,7 +25,7 @@ public sealed class CustomerValidatorTests : IDisposable
     public async Task CreateCustomer_ShortName_Fails()
     {
         var validator = _host.Validator<CreateCustomerCommand>();
-        var cmd = new CreateCustomerCommand("Jo", "jo@example.com");
+        var cmd = new CreateCustomerCommand("Jo", "jo@example.com", "11999999999");
 
         var result = await validator.TestValidateAsync(cmd);
 
@@ -36,7 +36,7 @@ public sealed class CustomerValidatorTests : IDisposable
     public async Task CreateCustomer_InvalidEmail_Fails()
     {
         var validator = _host.Validator<CreateCustomerCommand>();
-        var cmd = new CreateCustomerCommand("Ana Silva", "nao-eh-email");
+        var cmd = new CreateCustomerCommand("Ana Silva", "nao-eh-email", "11999999999");
 
         var result = await validator.TestValidateAsync(cmd);
 
@@ -47,7 +47,7 @@ public sealed class CustomerValidatorTests : IDisposable
     public async Task UpdateCustomer_EmptyId_Fails()
     {
         var validator = _host.Validator<UpdateCustomerCommand>();
-        var cmd = new UpdateCustomerCommand(Guid.Empty, "Ana", "ana@example.com");
+        var cmd = new UpdateCustomerCommand(Guid.Empty, "Ana", "ana@example.com", "11999999999");
 
         var result = await validator.TestValidateAsync(cmd);
 

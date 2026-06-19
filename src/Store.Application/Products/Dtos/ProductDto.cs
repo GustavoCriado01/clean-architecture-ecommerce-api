@@ -12,4 +12,8 @@ public sealed record ProductDto(
     MoneyDto EffectivePrice,
     int Stock,
     bool IsActive,
-    Guid CategoryId);
+    Guid CategoryId,
+    IReadOnlyList<ProductImageDto> Images,
+    bool IsFavorite = false,
+    int ReservedStock = 0,
+    int AvailableStock = 0);

@@ -32,6 +32,32 @@ public sealed class CartsController : ControllerBase
         return CreatedAtAction(nameof(Get), new { id }, new { id });
     }
 
+    [HttpPost("sync")]
+    public async Task<ActionResult<CartDto>> Sync(
+        [FromBody] CartItemsRequest request,
+        [FromServices] ICommandHandler<SyncCartCommand, CartDto> handler,
+        CancellationToken cancellationToken)
+    {
+        if (_currentUser.UserId is null) return Forbid();
+        var dto = await handler.HandleAsync(
+            new SyncCartCommand(_currentUser.UserId.Value, request.Items ?? Array.Empty<CartItemInput>()),
+            cancellationToken);
+        return Ok(dto);
+    }
+
+    [HttpPut("items")]
+    public async Task<ActionResult<CartDto>> ReplaceItems(
+        [FromBody] CartItemsRequest request,
+        [FromServices] ICommandHandler<ReplaceCartItemsCommand, CartDto> handler,
+        CancellationToken cancellationToken)
+    {
+        if (_currentUser.UserId is null) return Forbid();
+        var dto = await handler.HandleAsync(
+            new ReplaceCartItemsCommand(_currentUser.UserId.Value, request.Items ?? Array.Empty<CartItemInput>()),
+            cancellationToken);
+        return Ok(dto);
+    }
+
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<CartDto>> Get(
         Guid id,
@@ -135,6 +161,7 @@ public sealed class CartsController : ControllerBase
     }
 }
 
+public sealed record CartItemsRequest(IReadOnlyList<CartItemInput>? Items);
 public sealed record AddCartItemRequest(Guid ProductId, int Quantity);
 public sealed record UpdateCartItemRequest(int Quantity);
 public sealed record ApplyCouponRequest(string CouponCode);

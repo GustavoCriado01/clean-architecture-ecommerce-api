@@ -9,4 +9,13 @@ public sealed record ProductSummaryDto(
     MoneyDto EffectivePrice,
     int Stock,
     bool IsActive,
-    Guid CategoryId);
+    Guid CategoryId,
+    string? MainImageUrl,
+    bool IsFavorite = false,
+    int ReservedStock = 0,
+    int AvailableStock = 0,
+    // Delete lógico (ADR-038). Em listagens públicas sempre false (removidos são
+    // filtrados); preenchido nas listagens administrativas para o badge "Removido".
+    bool IsDeleted = false,
+    DateTime? DeletedAt = null,
+    string? DeleteReason = null);

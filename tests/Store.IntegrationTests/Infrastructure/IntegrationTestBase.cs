@@ -1,12 +1,22 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Store.IntegrationTests.Infrastructure;
 
 public abstract class IntegrationTestBase : IAsyncLifetime
 {
-    protected static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    // Mirrors the API's JSON config: enums are serialized as strings. The
+    // tests deserialize DTOs with the same options to keep parity.
+    protected static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
+
+    private static JsonSerializerOptions CreateJsonOptions()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new JsonStringEnumConverter());
+        return options;
+    }
 
     protected PostgresFixture Postgres { get; }
     protected CustomWebApplicationFactory Factory { get; private set; } = null!;
@@ -38,6 +48,11 @@ public abstract class IntegrationTestBase : IAsyncLifetime
     protected void AsCustomer(Guid userId, string? email = null) =>
         Client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", AuthTokenHelper.CustomerToken(userId, email));
+
+    /// <summary>Autentica como staff com um perfil específico (Support/Finance/Logistics/Auditor).</summary>
+    protected void AsStaff(string adminRole, Guid? userId = null) =>
+        Client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", AuthTokenHelper.StaffToken(adminRole, userId));
 
     protected void Anonymous() =>
         Client.DefaultRequestHeaders.Authorization = null;
@@ -119,7 +134,7 @@ public abstract class IntegrationTestBase : IAsyncLifetime
         {
             var response = await Client.PostAsJsonAsync(
                 "/api/customers",
-                new { Name = name, Email = email ?? UniqueEmail() });
+                new { Name = name, Email = email ?? UniqueEmail(), Phone = "11999999999" });
             response.EnsureSuccessStatusCode();
             return await ReadIdAsync(response);
         }

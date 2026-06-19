@@ -20,8 +20,10 @@ internal sealed class GetCategoryBySlugQueryHandler : IQueryHandler<GetCategoryB
     public async Task<CategoryDto> HandleAsync(GetCategoryBySlugQuery query, CancellationToken cancellationToken)
     {
         var slug = query.Slug?.Trim().ToLowerInvariant() ?? string.Empty;
-        var category = await _categories.GetBySlugAsync(slug, cancellationToken)
-            ?? throw new NotFoundException(nameof(Domain.Categories.Category), slug);
+        var category = await _categories.GetBySlugAsync(slug, cancellationToken);
+        // Delete lógico (ADR-038): categoria removida não aparece na Store.
+        if (category is null || category.IsDeleted)
+            throw new NotFoundException(nameof(Domain.Categories.Category), slug);
 
         return category.Adapt<CategoryDto>();
     }

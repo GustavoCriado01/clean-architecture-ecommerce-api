@@ -19,4 +19,7 @@ public sealed class CustomerAddress : Entity
 
     internal void MarkAsPrimary() => IsPrimary = true;
     internal void UnmarkAsPrimary() => IsPrimary = false;
+
+    internal void ChangeAddress(Address address) =>
+        Address = address ?? throw new DomainException("Endereço é obrigatório.");
 }

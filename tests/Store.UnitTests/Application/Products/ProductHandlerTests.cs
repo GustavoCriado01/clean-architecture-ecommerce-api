@@ -3,6 +3,7 @@ using Store.Application.Common;
 using Store.Application.Products.Commands;
 using Store.Application.Products.Queries;
 using Store.Domain.Categories;
+using Store.Domain.Exceptions;
 using Store.Domain.Products;
 using Store.Domain.ValueObjects;
 using Store.UnitTests.Domain;
@@ -84,7 +85,7 @@ public sealed class ProductHandlerTests : IDisposable
         _host.Products.GetByIdAsync(productId, Arg.Any<CancellationToken>()).Returns((Product?)null);
 
         var handler = _host.CommandHandler<UpdateProductCommand>();
-        var cmd = new UpdateProductCommand(productId, "Mouse", "desc", 20m, "BRL", null, Guid.NewGuid());
+        var cmd = new UpdateProductCommand(productId, "Mouse", "desc", "MOUSE-001", 20m, "BRL", null, Guid.NewGuid());
 
         await FluentActions.Awaiting(() => handler.HandleAsync(cmd, default))
             .Should().ThrowAsync<NotFoundException>();
@@ -101,7 +102,7 @@ public sealed class ProductHandlerTests : IDisposable
             .Returns(TestFactories.SampleCategory("Periféricos", "perifericos"));
 
         var handler = _host.CommandHandler<UpdateProductCommand>();
-        var cmd = new UpdateProductCommand(product.Id, "Mouse Pro", "novo desc", 60m, "BRL", null, newCategoryId);
+        var cmd = new UpdateProductCommand(product.Id, "Mouse Pro", "novo desc", product.Sku.Value, 60m, "BRL", null, newCategoryId);
 
         await handler.HandleAsync(cmd, default);
 
@@ -117,7 +118,7 @@ public sealed class ProductHandlerTests : IDisposable
         _host.Products.GetByIdAsync(product.Id, Arg.Any<CancellationToken>()).Returns(product);
 
         var handler = _host.CommandHandler<UpdateStockCommand>();
-        await handler.HandleAsync(new UpdateStockCommand(product.Id, 3, StockAdjustment.Increase), default);
+        await handler.HandleAsync(new UpdateStockCommand(product.Id, 3, StockAdjustment.Increase, "Entrada de mercadoria"), default);
 
         product.Stock.Should().Be(8);
         _host.Products.Received(1).Update(product);
@@ -131,9 +132,112 @@ public sealed class ProductHandlerTests : IDisposable
         _host.Products.GetByIdAsync(product.Id, Arg.Any<CancellationToken>()).Returns(product);
 
         var handler = _host.CommandHandler<UpdateStockCommand>();
-        await handler.HandleAsync(new UpdateStockCommand(product.Id, 4, StockAdjustment.Decrease), default);
+        await handler.HandleAsync(new UpdateStockCommand(product.Id, 4, StockAdjustment.Decrease, "Correção de inventário"), default);
 
         product.Stock.Should().Be(6);
+    }
+
+    // ADR-044 — proteção contra erro humano no ajuste manual de estoque.
+
+    [Fact]
+    public async Task UpdateStock_LargeDecrease_WithoutConfirmation_Throws()
+    {
+        // 5 de 10 = 50% → saída grande, exige confirmação reforçada.
+        var product = TestFactories.SampleProduct(stock: 10);
+        _host.Products.GetByIdAsync(product.Id, Arg.Any<CancellationToken>()).Returns(product);
+
+        var handler = _host.CommandHandler<UpdateStockCommand>();
+        var act = () => handler.HandleAsync(
+            new UpdateStockCommand(product.Id, 5, StockAdjustment.Decrease, "Inventário"), default);
+
+        (await act.Should().ThrowAsync<BusinessRuleException>())
+            .Which.Code.Should().Be(BusinessRuleCodes.StockLargeDecreaseConfirmation);
+        product.Stock.Should().Be(10); // não alterado
+        await _host.UnitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task UpdateStock_LargeDecrease_WithConfirmation_Succeeds()
+    {
+        var product = TestFactories.SampleProduct(stock: 10);
+        _host.Products.GetByIdAsync(product.Id, Arg.Any<CancellationToken>()).Returns(product);
+
+        var handler = _host.CommandHandler<UpdateStockCommand>();
+        await handler.HandleAsync(
+            new UpdateStockCommand(product.Id, 10, StockAdjustment.Decrease, "Inventário", ConfirmLargeDecrease: true),
+            default);
+
+        product.Stock.Should().Be(0);
+        await _host.UnitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task UpdateStock_DecreaseBelowZero_IsBlocked()
+    {
+        var product = TestFactories.SampleProduct(stock: 2);
+        _host.Products.GetByIdAsync(product.Id, Arg.Any<CancellationToken>()).Returns(product);
+
+        var handler = _host.CommandHandler<UpdateStockCommand>();
+        // ConfirmLargeDecrease=true para passar pela confirmação e atingir a regra de negativo.
+        var act = () => handler.HandleAsync(
+            new UpdateStockCommand(product.Id, 5, StockAdjustment.Decrease, "Inventário", ConfirmLargeDecrease: true),
+            default);
+
+        await act.Should().ThrowAsync<InsufficientStockException>();
+        product.Stock.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task UpdateStock_ExpectedCurrentStockMismatch_ThrowsConflict()
+    {
+        var product = TestFactories.SampleProduct(stock: 10);
+        _host.Products.GetByIdAsync(product.Id, Arg.Any<CancellationToken>()).Returns(product);
+
+        var handler = _host.CommandHandler<UpdateStockCommand>();
+        var act = () => handler.HandleAsync(
+            new UpdateStockCommand(product.Id, 1, StockAdjustment.Increase, "Entrada", ExpectedCurrentStock: 7),
+            default);
+
+        (await act.Should().ThrowAsync<BusinessRuleException>())
+            .Which.Code.Should().Be(BusinessRuleCodes.StockConflict);
+    }
+
+    [Fact]
+    public async Task UpdateStock_ZeroQuantity_FailsValidation()
+    {
+        var product = TestFactories.SampleProduct(stock: 10);
+        _host.Products.GetByIdAsync(product.Id, Arg.Any<CancellationToken>()).Returns(product);
+
+        var handler = _host.CommandHandler<UpdateStockCommand>();
+        await FluentActions.Awaiting(() => handler.HandleAsync(
+                new UpdateStockCommand(product.Id, 0, StockAdjustment.Increase, "Entrada"), default))
+            .Should().ThrowAsync<ValidationException>();
+    }
+
+    [Fact]
+    public async Task UpdateStock_EmptyReason_FailsValidation()
+    {
+        var product = TestFactories.SampleProduct(stock: 10);
+        _host.Products.GetByIdAsync(product.Id, Arg.Any<CancellationToken>()).Returns(product);
+
+        var handler = _host.CommandHandler<UpdateStockCommand>();
+        await FluentActions.Awaiting(() => handler.HandleAsync(
+                new UpdateStockCommand(product.Id, 1, StockAdjustment.Increase, "   "), default))
+            .Should().ThrowAsync<ValidationException>();
+    }
+
+    [Fact]
+    public async Task UpdateStock_Adjustment_RecordsMovementAndAudit()
+    {
+        var product = TestFactories.SampleProduct(stock: 5);
+        _host.Products.GetByIdAsync(product.Id, Arg.Any<CancellationToken>()).Returns(product);
+
+        var handler = _host.CommandHandler<UpdateStockCommand>();
+        await handler.HandleAsync(
+            new UpdateStockCommand(product.Id, 3, StockAdjustment.Increase, "Entrada de mercadoria"), default);
+
+        _host.Movements.Received(1).Add(Arg.Is<Store.Domain.Inventory.InventoryMovement>(
+            m => m.MovementType == Store.Domain.Inventory.MovementType.ManualAdjustment));
     }
 
     [Fact]
@@ -144,7 +248,7 @@ public sealed class ProductHandlerTests : IDisposable
 
         var handler = _host.CommandHandler<UpdateStockCommand>();
         await FluentActions.Awaiting(() =>
-                handler.HandleAsync(new UpdateStockCommand(productId, 1, StockAdjustment.Increase), default))
+                handler.HandleAsync(new UpdateStockCommand(productId, 1, StockAdjustment.Increase, "motivo"), default))
             .Should().ThrowAsync<NotFoundException>();
     }
 
@@ -170,32 +274,92 @@ public sealed class ProductHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task UploadProductImage_NotFound_DoesNotCallStorage()
+    public async Task AddProductImage_NotFound_DoesNotCallStorage()
     {
-        var handler = _host.CommandHandler<UploadProductImageCommand, Uri>();
-        var cmd = new UploadProductImageCommand(Guid.NewGuid(), Stream.Null, "img.jpg", "image/jpeg");
+        var handler = _host.CommandHandler<AddProductImageCommand, Store.Application.Products.Dtos.ProductImageDto>();
+        var cmd = new AddProductImageCommand(Guid.NewGuid(), new MemoryStream(new byte[8]), "img.jpg", "image/jpeg");
 
         await FluentActions.Awaiting(() => handler.HandleAsync(cmd, default))
             .Should().ThrowAsync<NotFoundException>();
 
         await _host.Storage.DidNotReceive().UploadAsync(
-            Arg.Any<Stream>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+            Arg.Any<Store.Application.Abstractions.Services.FileStorageUpload>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task UploadProductImage_HappyPath_CallsStorageAndReturnsUri()
+    public async Task AddProductImage_HappyPath_OptimizesUploadsAndPersists()
     {
         var product = TestFactories.SampleProduct();
-        var expectedUri = new Uri("https://blob.example/img.jpg");
         _host.Products.GetByIdAsync(product.Id, Arg.Any<CancellationToken>()).Returns(product);
-        _host.Storage.UploadAsync(
-            Arg.Any<Stream>(), "img.jpg", "image/jpeg", Arg.Any<CancellationToken>()).Returns(expectedUri);
 
-        var handler = _host.CommandHandler<UploadProductImageCommand, Uri>();
+        _host.ImageProcessor
+            .ProcessAsync(Arg.Any<Stream>(), Arg.Any<CancellationToken>())
+            .Returns(new Store.Application.Abstractions.Services.ProcessedImage
+            {
+                Original = new MemoryStream(new byte[16]),
+                Thumbnail = new MemoryStream(new byte[4]),
+            });
+        _host.Storage
+            .UploadAsync(Arg.Any<Store.Application.Abstractions.Services.FileStorageUpload>(), Arg.Any<CancellationToken>())
+            .Returns(ci =>
+            {
+                var up = ci.Arg<Store.Application.Abstractions.Services.FileStorageUpload>();
+                return new Store.Application.Abstractions.Services.FileStorageResult(
+                    up.StorageKey, $"https://cdn.example/{up.StorageKey}", up.ContentType, 16);
+            });
+        _host.Storage.GetPublicUrl(Arg.Any<string>()).Returns(ci => $"https://cdn.example/{ci.Arg<string>()}");
+
+        var handler = _host.CommandHandler<AddProductImageCommand, Store.Application.Products.Dtos.ProductImageDto>();
         var result = await handler.HandleAsync(
-            new UploadProductImageCommand(product.Id, Stream.Null, "img.jpg", "image/jpeg"), default);
+            new AddProductImageCommand(product.Id, new MemoryStream(new byte[16]), "img.jpg", "image/jpeg"), default);
 
-        result.Should().Be(expectedUri);
+        result.IsMain.Should().BeTrue();
+        result.ContentType.Should().Be("image/webp");
+        result.Url.Should().StartWith("https://cdn.example/product-images/");
+        product.Images.Should().HaveCount(1);
+        // Original + thumbnail = 2 uploads.
+        await _host.Storage.Received(2).UploadAsync(
+            Arg.Any<Store.Application.Abstractions.Services.FileStorageUpload>(), Arg.Any<CancellationToken>());
+        await _host.UnitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RemoveProductImage_DeletesOriginalAndThumbnailFromStorage()
+    {
+        var product = TestFactories.SampleProduct();
+        var image = product.AddImage(
+            Guid.NewGuid(),
+            $"product-images/{product.Id}/img.webp",
+            "https://cdn/img.webp",
+            "https://cdn/img-thumb.webp",
+            "alt",
+            "image/webp",
+            10,
+            ApplicationTestHost.FixedUtcNow);
+        _host.Products.GetByIdAsync(product.Id, Arg.Any<CancellationToken>()).Returns(product);
+
+        var handler = _host.CommandHandler<RemoveProductImageCommand>();
+        await handler.HandleAsync(new RemoveProductImageCommand(product.Id, image.Id), default);
+
+        product.Images.Should().BeEmpty();
+        await _host.Storage.Received(2).DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _host.UnitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SetMainProductImage_SwitchesMainAndPersists()
+    {
+        var product = TestFactories.SampleProduct();
+        var first = product.AddImage(Guid.NewGuid(), "k1", "u1", "t1", "", "image/webp", 1, ApplicationTestHost.FixedUtcNow);
+        var second = product.AddImage(Guid.NewGuid(), "k2", "u2", "t2", "", "image/webp", 1, ApplicationTestHost.FixedUtcNow);
+        _host.Products.GetByIdAsync(product.Id, Arg.Any<CancellationToken>()).Returns(product);
+
+        var handler = _host.CommandHandler<SetMainProductImageCommand>();
+        await handler.HandleAsync(new SetMainProductImageCommand(product.Id, second.Id), default);
+
+        first.IsMain.Should().BeFalse();
+        second.IsMain.Should().BeTrue();
+        await _host.UnitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]

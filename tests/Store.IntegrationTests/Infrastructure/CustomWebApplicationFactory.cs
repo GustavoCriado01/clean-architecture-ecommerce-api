@@ -16,6 +16,16 @@ public sealed class CustomWebApplicationFactory : WebApplicationFactory<Program>
     private readonly string _storageDir;
 
     public CustomWebApplicationFactory(PostgresFixture postgres)
+        : this(postgres, null)
+    {
+    }
+
+    /// <summary>
+    /// <paramref name="envOverrides"/> liga/ajusta configurações lidas no startup
+    /// (ex.: rate limiting) por variáveis de ambiente — as únicas que o
+    /// ConfigurationManager lê a tempo no Minimal Hosting.
+    /// </summary>
+    public CustomWebApplicationFactory(PostgresFixture postgres, IDictionary<string, string?>? envOverrides)
     {
         _postgres = postgres;
         _storageDir = Path.Combine(Path.GetTempPath(), "store-tests-" + Guid.NewGuid().ToString("N"));
@@ -33,6 +43,13 @@ public sealed class CustomWebApplicationFactory : WebApplicationFactory<Program>
         Environment.SetEnvironmentVariable("Storage__Provider", "Local");
         Environment.SetEnvironmentVariable("Storage__LocalBasePath", _storageDir);
         Environment.SetEnvironmentVariable("Storage__PublicBaseUrl", "http://localhost/test-uploads");
+        // Rate limiting desligado por padrão nos testes (muitos logins em sequência).
+        // O teste específico de rate limit liga via envOverrides.
+        Environment.SetEnvironmentVariable("RateLimiting__Enabled", "false");
+
+        if (envOverrides is not null)
+            foreach (var kv in envOverrides)
+                Environment.SetEnvironmentVariable(kv.Key, kv.Value);
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -44,6 +61,14 @@ public sealed class CustomWebApplicationFactory : WebApplicationFactory<Program>
             var zipDescriptors = services.Where(d => d.ServiceType == typeof(IZipCodeService)).ToList();
             foreach (var d in zipDescriptors) services.Remove(d);
             services.AddSingleton<IZipCodeService, FakeZipCodeService>();
+
+            // Sem Worker/Hangfire real nos testes: o dispatcher cria o EmailLog
+            // Pending (que é o que validamos) e o enqueue vira no-op.
+            var jobClientDescriptors = services
+                .Where(d => d.ServiceType == typeof(Hangfire.IBackgroundJobClient))
+                .ToList();
+            foreach (var d in jobClientDescriptors) services.Remove(d);
+            services.AddSingleton<Hangfire.IBackgroundJobClient, Fakes.NoOpBackgroundJobClient>();
         });
     }
 

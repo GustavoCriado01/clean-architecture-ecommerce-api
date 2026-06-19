@@ -30,7 +30,7 @@ public sealed class OrderHandlerTests : IDisposable
         _host.Customers.GetByIdAsync(customer.Id, Arg.Any<CancellationToken>()).Returns(customer);
         _host.Products.GetByIdAsync(product.Id, Arg.Any<CancellationToken>()).Returns(product);
         _host.Shipping.CalculateAsync(Arg.Any<Address>(), Arg.Any<IReadOnlyCollection<Store.Application.Abstractions.Services.ShippingItem>>(), Arg.Any<CancellationToken>())
-            .Returns(new Money(10m));
+            .Returns(new Store.Application.Abstractions.Services.ShippingCalculation(new Money(10m), 7));
 
         return (customer, cart, addressId, product);
     }
@@ -90,7 +90,11 @@ public sealed class OrderHandlerTests : IDisposable
 
         orderId.Should().NotBeEmpty();
         cart.Items.Should().BeEmpty();
-        product.Stock.Should().Be(8);
+        // RESERVA DE ESTOQUE: o físico NÃO cai na criação do pedido — cria-se
+        // uma reserva ativa; o físico só cai no consumo (pagamento aprovado).
+        product.Stock.Should().Be(10);
+        _host.Reservations.Received(1).Add(Arg.Is<Store.Domain.Inventory.InventoryReservation>(r =>
+            r.ProductId == product.Id && r.Quantity == 2 && r.IsActive));
         _host.Orders.Received(1).Add(Arg.Is<Order>(o =>
             o.Subtotal.Amount == 100m &&
             o.ShippingCost.Amount == 10m &&
@@ -136,8 +140,65 @@ public sealed class OrderHandlerTests : IDisposable
         _ = addressId;
     }
 
+    // ADR-044 — cancelamento administrativo exige motivo + confirmação (número do pedido).
+
     [Fact]
-    public async Task ChangeOrderStatus_ToPaid_TransitionsAndSaves()
+    public async Task CancelOrder_Administrative_WithoutReason_FailsValidation()
+    {
+        var customer = TestFactories.SampleCustomer();
+        customer.AddAddress(TestFactories.SampleAddress(), true);
+        var product = TestFactories.SampleProduct(stock: 10);
+        var order = Order.Create("ORD-ADM-1", customer, customer.Addresses.Single().Address,
+            new[] { (product, 1) }, new Money(5m), null, ApplicationTestHost.FixedUtcNow);
+        _host.Orders.GetByIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(order);
+
+        var handler = _host.CommandHandler<CancelOrderCommand>();
+        await FluentActions.Awaiting(() => handler.HandleAsync(
+                new CancelOrderCommand(order.Id, Reason: null, ConfirmationText: order.OrderNumber, IsAdministrative: true), default))
+            .Should().ThrowAsync<FluentValidation.ValidationException>();
+
+        order.Status.Should().NotBe(OrderStatus.Canceled);
+    }
+
+    [Fact]
+    public async Task CancelOrder_Administrative_WrongConfirmation_Throws()
+    {
+        var customer = TestFactories.SampleCustomer();
+        customer.AddAddress(TestFactories.SampleAddress(), true);
+        var product = TestFactories.SampleProduct(stock: 10);
+        var order = Order.Create("ORD-ADM-2", customer, customer.Addresses.Single().Address,
+            new[] { (product, 1) }, new Money(5m), null, ApplicationTestHost.FixedUtcNow);
+        _host.Orders.GetByIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(order);
+
+        var handler = _host.CommandHandler<CancelOrderCommand>();
+        var act = () => handler.HandleAsync(
+            new CancelOrderCommand(order.Id, Reason: "fraude", ConfirmationText: "ERRADO", IsAdministrative: true), default);
+
+        (await act.Should().ThrowAsync<BusinessRuleException>())
+            .Which.Code.Should().Be(BusinessRuleCodes.ConfirmationRequired);
+        order.Status.Should().NotBe(OrderStatus.Canceled);
+    }
+
+    [Fact]
+    public async Task CancelOrder_Administrative_WithReasonAndConfirmation_Succeeds()
+    {
+        var customer = TestFactories.SampleCustomer();
+        customer.AddAddress(TestFactories.SampleAddress(), true);
+        var product = TestFactories.SampleProduct(stock: 10);
+        var order = Order.Create("ORD-ADM-3", customer, customer.Addresses.Single().Address,
+            new[] { (product, 1) }, new Money(5m), null, ApplicationTestHost.FixedUtcNow);
+        _host.Orders.GetByIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(order);
+
+        var handler = _host.CommandHandler<CancelOrderCommand>();
+        await handler.HandleAsync(
+            new CancelOrderCommand(order.Id, Reason: "fraude confirmada", ConfirmationText: order.OrderNumber, IsAdministrative: true),
+            default);
+
+        order.Status.Should().Be(OrderStatus.Canceled);
+    }
+
+    [Fact]
+    public async Task ChangeOrderStatus_ToPaid_WithApprovedPayment_Succeeds()
     {
         var customer = TestFactories.SampleCustomer();
         customer.AddAddress(TestFactories.SampleAddress(), true);
@@ -145,12 +206,43 @@ public sealed class OrderHandlerTests : IDisposable
         var order = Order.Create("ORD-2", customer, customer.Addresses.Single().Address,
             new[] { (product, 1) }, new Money(5m), null, ApplicationTestHost.FixedUtcNow);
         order.MarkAsAwaitingPayment();
+        var approvedPayment = new Store.Domain.Payments.Payment(order.Id, order.Total, "CreditCard", ApplicationTestHost.FixedUtcNow);
+        approvedPayment.Approve(ApplicationTestHost.FixedUtcNow);
         _host.Orders.GetByIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(order);
+        _host.Payments
+            .GetByOrderIdAsync(order.Id, Arg.Any<CancellationToken>())
+            .Returns(approvedPayment);
 
         var handler = _host.CommandHandler<ChangeOrderStatusCommand>();
         await handler.HandleAsync(new ChangeOrderStatusCommand(order.Id, OrderStatus.Paid), default);
 
         order.Status.Should().Be(OrderStatus.Paid);
+    }
+
+    [Fact]
+    public async Task ChangeOrderStatus_ToPaid_WithoutApprovedPayment_Throws()
+    {
+        // Phase 14 fix: admin couldn't flip Paid while payment was still Pending.
+        var customer = TestFactories.SampleCustomer();
+        customer.AddAddress(TestFactories.SampleAddress(), true);
+        var product = TestFactories.SampleProduct(stock: 10);
+        var order = Order.Create("ORD-PAID-NEG", customer, customer.Addresses.Single().Address,
+            new[] { (product, 1) }, new Money(5m), null, ApplicationTestHost.FixedUtcNow);
+        order.MarkAsAwaitingPayment();
+        var pendingPayment = new Store.Domain.Payments.Payment(order.Id, order.Total, "CreditCard", ApplicationTestHost.FixedUtcNow);
+        _host.Orders.GetByIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(order);
+        _host.Payments
+            .GetByOrderIdAsync(order.Id, Arg.Any<CancellationToken>())
+            .Returns(pendingPayment);
+
+        var handler = _host.CommandHandler<ChangeOrderStatusCommand>();
+        await FluentActions.Awaiting(() => handler.HandleAsync(
+                new ChangeOrderStatusCommand(order.Id, OrderStatus.Paid), default))
+            .Should().ThrowAsync<BusinessRuleException>()
+            .WithMessage("*pagamento*antes de alterar*");
+
+        order.Status.Should().Be(OrderStatus.AwaitingPayment);
+        await _host.UnitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -162,6 +254,304 @@ public sealed class OrderHandlerTests : IDisposable
         await FluentActions.Awaiting(() => handler.HandleAsync(
                 new ChangeOrderStatusCommand(order.Id, OrderStatus.Created), default))
             .Should().ThrowAsync<ValidationException>().WithMessage("*Created*");
+    }
+
+    [Fact]
+    public async Task ChangeOrderStatus_ToPreparing_WithoutApprovedPayment_Throws()
+    {
+        var customer = TestFactories.SampleCustomer();
+        customer.AddAddress(TestFactories.SampleAddress(), true);
+        var product = TestFactories.SampleProduct(stock: 10);
+        var order = Order.Create("ORD-PREP-1", customer, customer.Addresses.Single().Address,
+            new[] { (product, 1) }, new Money(5m), null, ApplicationTestHost.FixedUtcNow);
+        order.MarkAsAwaitingPayment();
+        order.MarkAsPaid();
+        _host.Orders.GetByIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(order);
+        _host.Payments
+            .GetByOrderIdAsync(order.Id, Arg.Any<CancellationToken>())
+            .Returns((Store.Domain.Payments.Payment?)null);
+
+        var handler = _host.CommandHandler<ChangeOrderStatusCommand>();
+        await FluentActions.Awaiting(() => handler.HandleAsync(
+                new ChangeOrderStatusCommand(order.Id, OrderStatus.Preparing), default))
+            .Should().ThrowAsync<BusinessRuleException>()
+            .WithMessage("*pagamento*antes de alterar*");
+
+        order.Status.Should().Be(OrderStatus.Paid);
+        await _host.UnitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ChangeOrderStatus_ToShipped_WithoutApprovedPayment_Throws()
+    {
+        var customer = TestFactories.SampleCustomer();
+        customer.AddAddress(TestFactories.SampleAddress(), true);
+        var product = TestFactories.SampleProduct(stock: 10);
+        var order = Order.Create("ORD-SHIP-1", customer, customer.Addresses.Single().Address,
+            new[] { (product, 1) }, new Money(5m), null, ApplicationTestHost.FixedUtcNow);
+        order.MarkAsAwaitingPayment();
+        order.MarkAsPaid();
+        order.StartPreparing();
+        var pendingPayment = new Store.Domain.Payments.Payment(order.Id, order.Total, "CreditCard", ApplicationTestHost.FixedUtcNow);
+        _host.Orders.GetByIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(order);
+        _host.Payments
+            .GetByOrderIdAsync(order.Id, Arg.Any<CancellationToken>())
+            .Returns(pendingPayment);
+
+        var handler = _host.CommandHandler<ChangeOrderStatusCommand>();
+        await FluentActions.Awaiting(() => handler.HandleAsync(
+                new ChangeOrderStatusCommand(order.Id, OrderStatus.Shipped), default))
+            .Should().ThrowAsync<BusinessRuleException>();
+
+        order.Status.Should().Be(OrderStatus.Preparing);
+    }
+
+    [Fact]
+    public async Task ChangeOrderStatus_ToPreparing_WithApprovedPayment_Succeeds()
+    {
+        var customer = TestFactories.SampleCustomer();
+        customer.AddAddress(TestFactories.SampleAddress(), true);
+        var product = TestFactories.SampleProduct(stock: 10);
+        var order = Order.Create("ORD-PREP-OK", customer, customer.Addresses.Single().Address,
+            new[] { (product, 1) }, new Money(5m), null, ApplicationTestHost.FixedUtcNow);
+        order.MarkAsAwaitingPayment();
+        order.MarkAsPaid();
+        var approvedPayment = new Store.Domain.Payments.Payment(order.Id, order.Total, "CreditCard", ApplicationTestHost.FixedUtcNow);
+        approvedPayment.Approve(ApplicationTestHost.FixedUtcNow);
+        _host.Orders.GetByIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(order);
+        _host.Payments
+            .GetByOrderIdAsync(order.Id, Arg.Any<CancellationToken>())
+            .Returns(approvedPayment);
+
+        var handler = _host.CommandHandler<ChangeOrderStatusCommand>();
+        await handler.HandleAsync(new ChangeOrderStatusCommand(order.Id, OrderStatus.Preparing), default);
+
+        order.Status.Should().Be(OrderStatus.Preparing);
+        await _host.UnitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    // ---- RefundOrderCommand (Phase 13) -----------------------------------
+
+    [Fact]
+    public async Task RefundOrder_PaidWithRestock_IncreasesStockAndRefunds()
+    {
+        var customer = TestFactories.SampleCustomer();
+        customer.AddAddress(TestFactories.SampleAddress(), true);
+        var product = TestFactories.SampleProduct(stock: 10);
+        var order = Order.Create("ORD-REF-1", customer, customer.Addresses.Single().Address,
+            new[] { (product, 2) }, new Money(5m), null, ApplicationTestHost.FixedUtcNow);
+        order.MarkAsAwaitingPayment();
+        order.MarkAsPaid();
+        product.DecreaseStock(2); // simula o consumo da reserva no pagamento
+
+        // RESERVA DE ESTOQUE: reserva consumida do pedido — o refund (pré-envio)
+        // devolve o estoque físico com base nas reservas Consumed.
+        var reservation = new Store.Domain.Inventory.InventoryReservation(
+            product.Id, order.Id, customer.Id, 2, ApplicationTestHost.FixedUtcNow,
+            ApplicationTestHost.FixedUtcNow.AddMinutes(15));
+        reservation.Consume(ApplicationTestHost.FixedUtcNow);
+        _host.Reservations.GetByOrderIdAsync(order.Id, Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<Store.Domain.Inventory.InventoryReservation>)new List<Store.Domain.Inventory.InventoryReservation> { reservation });
+
+        var payment = new Store.Domain.Payments.Payment(order.Id, order.Total, "CreditCard", ApplicationTestHost.FixedUtcNow);
+        payment.Approve(ApplicationTestHost.FixedUtcNow);
+
+        _host.Orders.GetByIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(order);
+        _host.Payments.GetByOrderIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(payment);
+        _host.Products.GetByIdAsync(product.Id, Arg.Any<CancellationToken>()).Returns(product);
+
+        var stockBefore = product.Stock;
+        var handler = _host.CommandHandler<RefundOrderCommand>();
+        await handler.HandleAsync(new RefundOrderCommand(order.Id, RestockItems: true, "cliente desistiu", order.OrderNumber), default);
+
+        order.Status.Should().Be(OrderStatus.Canceled);
+        payment.Status.Should().Be(Store.Domain.Payments.PaymentStatus.Refunded);
+        product.Stock.Should().Be(stockBefore + 2);
+    }
+
+    [Fact]
+    public async Task RefundOrder_NoConsumedReservation_DoesNotChangeStock()
+    {
+        var customer = TestFactories.SampleCustomer();
+        customer.AddAddress(TestFactories.SampleAddress(), true);
+        var product = TestFactories.SampleProduct(stock: 10);
+        var order = Order.Create("ORD-REF-2", customer, customer.Addresses.Single().Address,
+            new[] { (product, 1) }, new Money(5m), null, ApplicationTestHost.FixedUtcNow);
+        order.MarkAsAwaitingPayment();
+        order.MarkAsPaid();
+
+        // Sem reservas Consumed registradas para o pedido → nada a reabastecer.
+        var payment = new Store.Domain.Payments.Payment(order.Id, order.Total, "CreditCard", ApplicationTestHost.FixedUtcNow);
+        payment.Approve(ApplicationTestHost.FixedUtcNow);
+
+        _host.Orders.GetByIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(order);
+        _host.Payments.GetByOrderIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(payment);
+
+        var stockBefore = product.Stock;
+        var handler = _host.CommandHandler<RefundOrderCommand>();
+        await handler.HandleAsync(new RefundOrderCommand(order.Id, RestockItems: false, "ajuste manual", order.OrderNumber), default);
+
+        order.Status.Should().Be(OrderStatus.Canceled);
+        payment.Status.Should().Be(Store.Domain.Payments.PaymentStatus.Refunded);
+        product.Stock.Should().Be(stockBefore);
+    }
+
+    [Theory]
+    [InlineData(OrderStatus.Shipped)]
+    [InlineData(OrderStatus.Delivered)]
+    [InlineData(OrderStatus.Canceled)]
+    public async Task RefundOrder_BlockedStatuses_Throws(OrderStatus blockedStatus)
+    {
+        var customer = TestFactories.SampleCustomer();
+        customer.AddAddress(TestFactories.SampleAddress(), true);
+        var product = TestFactories.SampleProduct(stock: 10);
+        var order = Order.Create("ORD-BLK", customer, customer.Addresses.Single().Address,
+            new[] { (product, 1) }, new Money(5m), null, ApplicationTestHost.FixedUtcNow);
+
+        if (blockedStatus == OrderStatus.Canceled)
+        {
+            order.Cancel();
+        }
+        else
+        {
+            order.MarkAsAwaitingPayment();
+            order.MarkAsPaid();
+            order.StartPreparing();
+            order.Ship();
+            if (blockedStatus == OrderStatus.Delivered) order.MarkAsDelivered();
+        }
+
+        _host.Orders.GetByIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(order);
+
+        var handler = _host.CommandHandler<RefundOrderCommand>();
+        await FluentActions.Awaiting(() => handler.HandleAsync(
+                new RefundOrderCommand(order.Id, false, "ajuste", order.OrderNumber), default))
+            .Should().ThrowAsync<BusinessRuleException>()
+            .WithMessage("*enviados*reembolsados*");
+
+        order.Status.Should().Be(blockedStatus);
+    }
+
+    // BUGFIX SPRINT — refund é idempotente: segunda chamada sobre o mesmo
+    // pedido (já Canceled + Payment Refunded) falha de forma controlada e
+    // NÃO emite um segundo update no pagamento.
+    [Fact]
+    public async Task RefundOrder_CalledTwice_DoesNotDoubleRefund()
+    {
+        var customer = TestFactories.SampleCustomer();
+        customer.AddAddress(TestFactories.SampleAddress(), true);
+        var product = TestFactories.SampleProduct(stock: 10);
+        var order = Order.Create("ORD-IDEM", customer, customer.Addresses.Single().Address,
+            new[] { (product, 1) }, new Money(5m), null, ApplicationTestHost.FixedUtcNow);
+        order.MarkAsAwaitingPayment();
+        order.MarkAsPaid();
+        product.DecreaseStock(1);
+
+        var payment = new Store.Domain.Payments.Payment(order.Id, order.Total, "CreditCard", ApplicationTestHost.FixedUtcNow);
+        payment.Approve(ApplicationTestHost.FixedUtcNow);
+
+        _host.Orders.GetByIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(order);
+        _host.Payments.GetByOrderIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(payment);
+        _host.Products.GetByIdAsync(product.Id, Arg.Any<CancellationToken>()).Returns(product);
+
+        var handler = _host.CommandHandler<RefundOrderCommand>();
+        await handler.HandleAsync(new RefundOrderCommand(order.Id, RestockItems: false, "estorno", order.OrderNumber), default);
+
+        order.Status.Should().Be(OrderStatus.Canceled);
+        payment.Status.Should().Be(Store.Domain.Payments.PaymentStatus.Refunded);
+        _host.Payments.Received(1).Update(payment);
+
+        // Segunda chamada: o pré-check do RefundOrderCommandHandler bloqueia
+        // (order já está Canceled) com mensagem amigável.
+        await FluentActions.Awaiting(() => handler.HandleAsync(
+                new RefundOrderCommand(order.Id, RestockItems: false, "estorno", order.OrderNumber), default))
+            .Should().ThrowAsync<BusinessRuleException>();
+
+        _host.Payments.Received(1).Update(payment); // ainda 1, não 2
+    }
+
+    // BUGFIX SPRINT — garantia explícita: Order.Status nunca termina em Refunded.
+    // Refunded é exclusivo de Payment.
+    [Fact]
+    public async Task RefundOrder_OrderNeverEndsInRefundedStatus()
+    {
+        var customer = TestFactories.SampleCustomer();
+        customer.AddAddress(TestFactories.SampleAddress(), true);
+        var product = TestFactories.SampleProduct(stock: 10);
+        var order = Order.Create("ORD-NEVR", customer, customer.Addresses.Single().Address,
+            new[] { (product, 1) }, new Money(5m), null, ApplicationTestHost.FixedUtcNow);
+        order.MarkAsAwaitingPayment();
+        order.MarkAsPaid();
+        product.DecreaseStock(1);
+
+        var payment = new Store.Domain.Payments.Payment(order.Id, order.Total, "CreditCard", ApplicationTestHost.FixedUtcNow);
+        payment.Approve(ApplicationTestHost.FixedUtcNow);
+
+        _host.Orders.GetByIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(order);
+        _host.Payments.GetByOrderIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(payment);
+        _host.Products.GetByIdAsync(product.Id, Arg.Any<CancellationToken>()).Returns(product);
+
+        var handler = _host.CommandHandler<RefundOrderCommand>();
+        await handler.HandleAsync(new RefundOrderCommand(order.Id, true, "estorno", order.OrderNumber), default);
+
+        order.Status.Should().NotBe(OrderStatus.Refunded);
+        order.Status.Should().Be(OrderStatus.Canceled);
+    }
+
+    [Fact]
+    public async Task RefundOrder_NoApprovedPayment_Throws()
+    {
+        var customer = TestFactories.SampleCustomer();
+        customer.AddAddress(TestFactories.SampleAddress(), true);
+        var product = TestFactories.SampleProduct(stock: 5);
+        var order = Order.Create("ORD-NP", customer, customer.Addresses.Single().Address,
+            new[] { (product, 1) }, new Money(5m), null, ApplicationTestHost.FixedUtcNow);
+        order.MarkAsAwaitingPayment();
+        order.MarkAsPaid();
+
+        _host.Orders.GetByIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(order);
+        _host.Payments.GetByOrderIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns((Store.Domain.Payments.Payment?)null);
+
+        var handler = _host.CommandHandler<RefundOrderCommand>();
+        await FluentActions.Awaiting(() => handler.HandleAsync(
+                new RefundOrderCommand(order.Id, false, "estorno", order.OrderNumber), default))
+            .Should().ThrowAsync<BusinessRuleException>()
+            .WithMessage("*aprovados*reembolsados*");
+    }
+
+    // ADR-044 — estorno exige motivo (validação) e confirmação (número do pedido).
+    [Fact]
+    public async Task RefundOrder_WithoutReason_FailsValidation()
+    {
+        var customer = TestFactories.SampleCustomer();
+        customer.AddAddress(TestFactories.SampleAddress(), true);
+        var product = TestFactories.SampleProduct(stock: 10);
+        var order = Order.Create("ORD-RR", customer, customer.Addresses.Single().Address,
+            new[] { (product, 1) }, new Money(5m), null, ApplicationTestHost.FixedUtcNow);
+        _host.Orders.GetByIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(order);
+
+        var handler = _host.CommandHandler<RefundOrderCommand>();
+        await FluentActions.Awaiting(() => handler.HandleAsync(
+                new RefundOrderCommand(order.Id, false, Reason: null, ConfirmationText: order.OrderNumber), default))
+            .Should().ThrowAsync<FluentValidation.ValidationException>();
+    }
+
+    [Fact]
+    public async Task RefundOrder_WrongConfirmation_Throws()
+    {
+        var customer = TestFactories.SampleCustomer();
+        customer.AddAddress(TestFactories.SampleAddress(), true);
+        var product = TestFactories.SampleProduct(stock: 10);
+        var order = Order.Create("ORD-RC", customer, customer.Addresses.Single().Address,
+            new[] { (product, 1) }, new Money(5m), null, ApplicationTestHost.FixedUtcNow);
+        _host.Orders.GetByIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(order);
+
+        var handler = _host.CommandHandler<RefundOrderCommand>();
+        var act = () => handler.HandleAsync(
+            new RefundOrderCommand(order.Id, false, Reason: "estorno", ConfirmationText: "NAO-BATE"), default);
+
+        (await act.Should().ThrowAsync<BusinessRuleException>())
+            .Which.Code.Should().Be(BusinessRuleCodes.ConfirmationRequired);
     }
 
     private Order SeedExistingOrder(string orderNumber)
@@ -244,7 +634,7 @@ public sealed class OrderHandlerTests : IDisposable
         _host.Carts.GetByIdAsync(cart.Id, Arg.Any<CancellationToken>()).Returns(cart);
         _host.Customers.GetByIdAsync(customer.Id, Arg.Any<CancellationToken>()).Returns(customer);
         _host.Shipping.CalculateAsync(Arg.Any<Address>(), Arg.Any<IReadOnlyCollection<Store.Application.Abstractions.Services.ShippingItem>>(), Arg.Any<CancellationToken>())
-            .Returns(new Money(15m));
+            .Returns(new Store.Application.Abstractions.Services.ShippingCalculation(new Money(15m), 7));
 
         var handler = _host.QueryHandler<CalculateShippingQuery, ShippingQuoteDto>();
         var dto = await handler.HandleAsync(new CalculateShippingQuery(cart.Id, addressId), default);

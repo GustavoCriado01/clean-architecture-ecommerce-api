@@ -14,6 +14,14 @@ internal sealed class CartConfiguration : IEntityTypeConfiguration<Cart>
         builder.Property(c => c.CustomerId).IsRequired();
         builder.HasIndex(c => c.CustomerId);
 
+        // Auditoria temporal do carrinho. Default no banco garante backfill de
+        // linhas existentes (carrinhos antigos não disparam recuperação imediata,
+        // pois UpdatedAt fica = data da migração). O índice em UpdatedAt acelera
+        // a varredura de carrinhos abandonados pelo job de recuperação.
+        builder.Property(c => c.CreatedAt).IsRequired().HasDefaultValueSql("now()");
+        builder.Property(c => c.UpdatedAt).IsRequired().HasDefaultValueSql("now()");
+        builder.HasIndex(c => c.UpdatedAt);
+
         builder.OwnsMany(c => c.Items, items =>
         {
             items.ToTable("CartItems");

@@ -1,6 +1,7 @@
 using FluentValidation;
 using Store.Application.Abstractions.Messaging;
 using Store.Application.Abstractions.Persistence;
+using Store.Application.Abstractions.Services;
 using Store.Application.Common;
 using Store.Domain.Carts;
 
@@ -21,15 +22,18 @@ internal sealed class RemoveCartItemCommandHandler : ICommandHandler<RemoveCartI
 {
     private readonly ICartRepository _carts;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IDateTimeProvider _clock;
     private readonly IValidator<RemoveCartItemCommand> _validator;
 
     public RemoveCartItemCommandHandler(
         ICartRepository carts,
         IUnitOfWork unitOfWork,
+        IDateTimeProvider clock,
         IValidator<RemoveCartItemCommand> validator)
     {
         _carts = carts;
         _unitOfWork = unitOfWork;
+        _clock = clock;
         _validator = validator;
     }
 
@@ -41,6 +45,7 @@ internal sealed class RemoveCartItemCommandHandler : ICommandHandler<RemoveCartI
             ?? throw new NotFoundException(nameof(Cart), command.CartId);
 
         cart.RemoveItem(command.ProductId);
+        cart.Touch(_clock.UtcNow);
         _carts.Update(cart);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
     }

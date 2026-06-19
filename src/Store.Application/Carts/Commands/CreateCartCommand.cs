@@ -1,6 +1,7 @@
 using FluentValidation;
 using Store.Application.Abstractions.Messaging;
 using Store.Application.Abstractions.Persistence;
+using Store.Application.Abstractions.Services;
 using Store.Application.Common;
 using Store.Domain.Carts;
 using Store.Domain.Customers;
@@ -22,17 +23,20 @@ internal sealed class CreateCartCommandHandler : ICommandHandler<CreateCartComma
     private readonly ICartRepository _carts;
     private readonly ICustomerRepository _customers;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IDateTimeProvider _clock;
     private readonly IValidator<CreateCartCommand> _validator;
 
     public CreateCartCommandHandler(
         ICartRepository carts,
         ICustomerRepository customers,
         IUnitOfWork unitOfWork,
+        IDateTimeProvider clock,
         IValidator<CreateCartCommand> validator)
     {
         _carts = carts;
         _customers = customers;
         _unitOfWork = unitOfWork;
+        _clock = clock;
         _validator = validator;
     }
 
@@ -40,14 +44,18 @@ internal sealed class CreateCartCommandHandler : ICommandHandler<CreateCartComma
     {
         await _validator.ValidateAndThrowAsync(command, cancellationToken);
 
-        _ = await _customers.GetByIdAsync(command.CustomerId, cancellationToken)
+        var customer = await _customers.GetByIdAsync(command.CustomerId, cancellationToken)
             ?? throw new NotFoundException(nameof(Customer), command.CustomerId);
+
+        // Delete lógico (ADR-038): cliente removido não cria carrinho.
+        if (customer.IsDeleted)
+            throw new BusinessRuleException("Cliente removido não pode criar carrinho.");
 
         var existing = await _carts.GetByCustomerIdAsync(command.CustomerId, cancellationToken);
         if (existing is not null)
             return existing.Id;
 
-        var cart = new Cart(command.CustomerId);
+        var cart = new Cart(command.CustomerId, _clock.UtcNow);
         _carts.Add(cart);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return cart.Id;

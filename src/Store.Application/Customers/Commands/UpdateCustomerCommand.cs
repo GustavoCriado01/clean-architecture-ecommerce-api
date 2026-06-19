@@ -7,7 +7,7 @@ using Store.Domain.ValueObjects;
 
 namespace Store.Application.Customers.Commands;
 
-public sealed record UpdateCustomerCommand(Guid CustomerId, string Name, string Email) : ICommand;
+public sealed record UpdateCustomerCommand(Guid CustomerId, string Name, string Email, string Phone) : ICommand;
 
 internal sealed class UpdateCustomerCommandValidator : AbstractValidator<UpdateCustomerCommand>
 {
@@ -16,6 +16,9 @@ internal sealed class UpdateCustomerCommandValidator : AbstractValidator<UpdateC
         RuleFor(x => x.CustomerId).NotEmpty();
         RuleFor(x => x.Name).NotEmpty().Length(3, 200);
         RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(254);
+        RuleFor(x => x.Phone).NotEmpty()
+            .Matches(@"^[1-9][0-9]9[0-9]{8}$")
+            .WithMessage("Telefone inválido. Informe um celular com DDD: (00) 00000-0000.");
     }
 }
 
@@ -49,6 +52,7 @@ internal sealed class UpdateCustomerCommandHandler : ICommandHandler<UpdateCusto
 
         customer.Rename(command.Name);
         customer.ChangeEmail(email);
+        customer.SetPhone(command.Phone);
         _customers.Update(customer);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
     }

@@ -19,7 +19,19 @@ public sealed class JwtTokenService
         _clock = clock;
     }
 
-    public (string Token, DateTime ExpiresAt) Generate(Guid userId, string email, string role)
+    public (string Token, DateTime ExpiresAt) Generate(Guid userId, string email, string role) =>
+        Generate(userId, email, new[] { role });
+
+    /// <summary>
+    /// Emite um JWT com uma ou mais roles (admins recebem "Admin" + a role
+    /// específica, ex.: "Administrator") e claims extras opcionais
+    /// (ex.: <c>mcp=true</c> para troca de senha pendente).
+    /// </summary>
+    public (string Token, DateTime ExpiresAt) Generate(
+        Guid userId,
+        string email,
+        IEnumerable<string> roles,
+        IEnumerable<Claim>? extraClaims = null)
     {
         var now = _clock.UtcNow;
         var expires = now.AddMinutes(Math.Max(1, _settings.ExpirationMinutes));
@@ -29,9 +41,14 @@ public sealed class JwtTokenService
             new(JwtRegisteredClaimNames.Sub, userId.ToString()),
             new(ClaimTypes.NameIdentifier, userId.ToString()),
             new(ClaimTypes.Email, email),
-            new(ClaimTypes.Role, role),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
         };
+
+        foreach (var role in roles)
+            claims.Add(new Claim(ClaimTypes.Role, role));
+
+        if (extraClaims is not null)
+            claims.AddRange(extraClaims);
 
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_settings.Key));
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);

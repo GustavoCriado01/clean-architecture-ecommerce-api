@@ -1,6 +1,8 @@
 using FluentValidation;
+using Store.Application.Abstractions.Auditing;
 using Store.Application.Abstractions.Messaging;
 using Store.Application.Abstractions.Persistence;
+using Store.Domain.Auditing;
 using Store.Domain.Categories;
 
 namespace Store.Application.Categories.Commands;
@@ -19,15 +21,18 @@ internal sealed class CreateCategoryCommandValidator : AbstractValidator<CreateC
 internal sealed class CreateCategoryCommandHandler : ICommandHandler<CreateCategoryCommand, Guid>
 {
     private readonly ICategoryRepository _categories;
+    private readonly IAdminAuditLogger _audit;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IValidator<CreateCategoryCommand> _validator;
 
     public CreateCategoryCommandHandler(
         ICategoryRepository categories,
+        IAdminAuditLogger audit,
         IUnitOfWork unitOfWork,
         IValidator<CreateCategoryCommand> validator)
     {
         _categories = categories;
+        _audit = audit;
         _unitOfWork = unitOfWork;
         _validator = validator;
     }
@@ -42,6 +47,16 @@ internal sealed class CreateCategoryCommandHandler : ICommandHandler<CreateCateg
 
         var category = new Category(command.Name, slug);
         _categories.Add(category);
+
+        await _audit.LogAsync(
+            AdminAuditAction.CategoryCreated,
+            AuditedEntityType.Category,
+            category.Id.ToString(),
+            category.Name,
+            $"Categoria \"{category.Name}\" criada (slug {slug}).",
+            after: new { category.Name, Slug = slug },
+            cancellationToken: cancellationToken);
+
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return category.Id;
     }

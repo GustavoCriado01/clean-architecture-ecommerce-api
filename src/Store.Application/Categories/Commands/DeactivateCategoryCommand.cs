@@ -1,7 +1,9 @@
 using FluentValidation;
+using Store.Application.Abstractions.Auditing;
 using Store.Application.Abstractions.Messaging;
 using Store.Application.Abstractions.Persistence;
 using Store.Application.Common;
+using Store.Domain.Auditing;
 
 namespace Store.Application.Categories.Commands;
 
@@ -18,15 +20,21 @@ internal sealed class DeactivateCategoryCommandValidator : AbstractValidator<Dea
 internal sealed class DeactivateCategoryCommandHandler : ICommandHandler<DeactivateCategoryCommand>
 {
     private readonly ICategoryRepository _categories;
+    private readonly IProductRepository _products;
+    private readonly IAdminAuditLogger _audit;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IValidator<DeactivateCategoryCommand> _validator;
 
     public DeactivateCategoryCommandHandler(
         ICategoryRepository categories,
+        IProductRepository products,
+        IAdminAuditLogger audit,
         IUnitOfWork unitOfWork,
         IValidator<DeactivateCategoryCommand> validator)
     {
         _categories = categories;
+        _products = products;
+        _audit = audit;
         _unitOfWork = unitOfWork;
         _validator = validator;
     }
@@ -40,6 +48,23 @@ internal sealed class DeactivateCategoryCommandHandler : ICommandHandler<Deactiv
 
         category.Deactivate();
         _categories.Update(category);
+
+        var products = await _products.ListByCategoryAsync(command.CategoryId, cancellationToken);
+        foreach (var product in products)
+        {
+            if (!product.IsActive) continue;
+            product.Deactivate();
+            _products.Update(product);
+        }
+
+        await _audit.LogAsync(
+            AdminAuditAction.CategoryDeactivated,
+            AuditedEntityType.Category,
+            category.Id.ToString(),
+            category.Name,
+            $"Categoria \"{category.Name}\" desativada.",
+            cancellationToken: cancellationToken);
+
         await _unitOfWork.SaveChangesAsync(cancellationToken);
     }
 }

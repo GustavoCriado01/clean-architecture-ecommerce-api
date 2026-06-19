@@ -214,3 +214,160 @@ Handler / Domain
 - 2FA / MFA via app autenticador.
 
 Decisões relacionadas em [decisions.md](decisions.md).
+
+## Política de confirmação de e-mail (HOTFIX 2026-06-02)
+
+A confirmação de e-mail **não bloqueia mais o login**. O objetivo é deixar o
+usuário entrar, ver o estado e confirmar — antes o login retornava 403 e não
+havia fluxo claro para usar o código.
+
+Regras (fonte: `Customer` no domínio):
+
+| Situação | Login | Compra (checkout) |
+|---|---|---|
+| Confirmado | ✅ | ✅ |
+| Não confirmado, cadastro ≤ 30 dias | ✅ | ✅ |
+| Não confirmado, cadastro > 30 dias | ✅ | ❌ bloqueada |
+
+- Campos: `Customer.CreatedAt`, `Customer.EmailConfirmedAt`, `Customer.EmailConfirmationSentAt`.
+- Janela: `Customer.EmailConfirmationGracePeriod = 30 dias`; `IsPurchaseBlocked(now)`.
+- Estado exposto em login/confirm/`/me` (`AuthSessionResponse`/`AuthenticatedUserDto`):
+  `emailConfirmed` e `purchaseBlocked` — usados pelo frontend para banner e bloqueio.
+- Checkout bloqueado ⇒ **403** com `code: "purchase_blocked"`.
+- Reenvio de código (`POST /api/auth/resend-confirmation-code`): cooldown de
+  **2 minutos** (`EmailConfirmationResendCooldown`). Dentro da janela ⇒ **429**
+  com `code: "resend_cooldown"` e `retryAfterSeconds`.
+
+### Validação manual da regra dos 30 dias (2026-06-03)
+
+Cenário executado contra o ambiente local (API 8080), usuário real
+`gustavoliracriado30@gmail.com`:
+
+1. **Preparação dos dados** (SQL no Postgres):
+   `UPDATE "Customers" SET "CreatedAt" = now() - interval '31 days', "EmailConfirmedAt" = NULL WHERE "Email" = '...'`
+   — cadastro com mais de 30 dias e **não confirmado**.
+2. **Login** (`POST /api/auth/login`) → **200**, com `emailConfirmed=false` e
+   **`purchaseBlocked=true`**.
+3. **Tentativa de checkout** (`POST /api/orders` com carrinho + endereço) →
+   **403** com `code: "purchase_blocked"` e a mensagem
+   *"Seu cadastro está pendente de confirmação há mais de 30 dias. Confirme seu
+   e-mail para continuar realizando compras."*
+
+**Resultado:** regra validada — login liberado, compra bloqueada. Para reverter,
+basta confirmar o e-mail (o bloqueio some) ou ajustar o `CreatedAt`.
+
+### Endpoints de endereço do cliente
+
+| Método | Rota | Quem |
+|---|---|---|
+| `POST` | `/api/customers/{id}/addresses` | dono ou admin |
+| `PUT` | `/api/customers/{id}/addresses/{addressId}` | dono ou admin |
+| `DELETE` | `/api/customers/{id}/addresses/{addressId}` | dono ou admin |
+| `PATCH` | `/api/customers/{id}/addresses/{addressId}/main` | dono ou admin |
+
+Excluir o endereço **principal** promove automaticamente outro endereço a
+principal (se houver). Editar não altera o principal.
+
+## Telefone: celular obrigatório (HOTFIX 2026-06-03)
+
+Todo telefone **de cliente** passou a ser exclusivamente **celular brasileiro**,
+no formato `(00) 00000-0000` (11 dígitos: DDD + 9 + 8). Regras:
+
+- **Exibição** com máscara; **persistência** apenas dos dígitos (`11999999999`).
+- **Validação**: 11 dígitos, DDD não inicia em `0`, nono dígito `9`.
+  Telefone fixo (10 dígitos) e DDI (`+55…`) são **rejeitados**.
+- Backend: `Customer.SetPhone` (`PhoneRegex = ^[1-9][0-9]9[0-9]{8}$`) +
+  validators de `Register`/`CreateCustomer`/`UpdateCustomer`.
+- Frontend: helpers `maskMobilePhone()`, `unmaskPhone()`, `isValidMobilePhone()`
+  em `lib/masks.ts` (storefront e admin); schemas Zod de cadastro, checkout e perfil.
+- Exceção: o **telefone de suporte da loja** (Admin → Configurações) permanece
+  com validação flexível (aceita fixo/0800), pois é um contato comercial.
+
+## Fluxo de confirmação de e-mail (HOTFIX 2026-06-03)
+
+Centralizamos as ações em **um único hook** — `useEmailConfirmationActions()`
+(storefront) — usado por todos os pontos, evitando lógica duplicada:
+
+- **Banner global**, **bloqueio do checkout (>30 dias)** e **card do perfil**
+  usam o mesmo `confirmEmail()` / `resendCode()`.
+- Todo botão **"Confirmar e-mail"** dispara o reenvio do código, mostra toast e
+  **redireciona para `/verify-email?email=<email>`**.
+- **Perfil**: quando `emailConfirmed = false`, exibe um card "Confirme seu
+  e-mail" com **[Confirmar agora]** (vai para `/verify-email?email=`) e
+  **[Reenviar código]** (dispara código + toast + redireciona).
+- **`/verify-email`** aceita o e-mail por querystring (`?email=`), mantém o campo
+  editável, foca no código e, ao confirmar, atualiza a sessão/`/me` (o banner
+  some, o checkout libera e o card desaparece).
+- Estado de `EmailConfirmed` é lido por todos via `useEmailConfirmationStatus()`
+  (prefere `/auth/me`, cai no snapshot da sessão).
+
+## RBAC administrativo (ADR-030, 2026-06-07)
+
+> Atualiza as seções acima: o login real **existe** (`/api/auth/login` para clientes;
+> `/api/admin/auth/login` para a equipe). A identidade administrativa agora é
+> **separada** da de clientes.
+
+### Identidades separadas
+
+- **`Customer`** (tabela `Customers`) — clientes da loja. Login em `/api/auth/login`.
+  Cadastro público só cria `Customer`; **não há** caminho público para criar admin.
+- **`AdminUser`** (tabela `AdminUsers`) — equipe administrativa. Login exclusivo em
+  `/api/admin/auth/login`. Cada admin tem **exatamente uma** `AdminRole`
+  (`Administrator`, `Support`, `Finance`, `Logistics`), `IsActive`, `LastLoginAt`,
+  `MustChangePassword`.
+
+### Claims do JWT admin
+
+| Claim | Conteúdo |
+|---|---|
+| `role` (×2) | `Admin` (marcador de staff, compat com `CustomerOrAdmin`/`IsInRole("Admin")`) **e** a role específica (ex.: `Administrator`, `Auditor`) — esta dirige as permissões |
+| `name` | nome do admin — snapshot do ator na trilha de auditoria (ADR-031) |
+| `mcp` | `true` quando há senha temporária pendente de troca |
+| `sub`/`nameidentifier`/`email`/`jti` | como nos tokens de cliente |
+
+### Roles
+
+`Administrator`, `Support`, `Finance`, `Logistics` e **`Auditor`** (ADR-031). O
+`Auditor` tem **apenas** `ViewAuditLog` (trilha de auditoria, somente leitura). Por
+segregação de funções, **`Administrator` recebe todas as permissões EXCETO
+`ViewAuditLog`** — nem o super-admin acessa a auditoria por padrão.
+
+### Autorização por permissão
+
+- Enum `Permission` + mapa `RolePermissions` (`Store.Application/Admin/Authorization`)
+  são a **fonte única**. `Administrator` recebe todas **exceto** `ViewAuditLog`.
+- Endpoints exigem `[RequirePermission(Permission.X)]` (substitui `AdminOnly`).
+  Um `PermissionPolicyProvider` materializa policies `perm:X` sob demanda; o
+  `PermissionAuthorizationHandler` lê a role do token e checa o mapa.
+- Endpoints dual-use (cliente/admin) mantêm ownership; o bypass de staff em
+  **pagamentos** e **clientes** é `User.HasPermission(View*)` — Logística não lê
+  esses recursos de terceiros.
+
+### Senha temporária / 1º acesso
+
+- Criação e reset de admin geram uma **senha forte temporária** exibida **uma
+  única vez**. `MustChangePassword=true` até o admin trocar em
+  `/api/admin/auth/change-password`.
+- Enquanto pendente, `MustChangePasswordActionFilter` bloqueia todos os endpoints
+  admin (403 `must_change_password`) exceto `me` e `change-password`.
+
+### Regras de segurança
+
+- Não é possível **desativar** nem **rebaixar** o último `Administrator` ativo (409).
+- **Usuário inativo não loga** (401 genérico — não vaza o estado da conta).
+- Nenhum endpoint retorna `PasswordHash`.
+- Apenas `Administrator` (`ManageAdminUsers`) cria/edita/ativa/reseta admins.
+- O frontend esconde menu/rotas/botões por permissão, mas o **backend é a fonte
+  final**. Ver [security.md](security.md) e [decisions.md](decisions.md) ADR-030.
+
+## Proteção de login (ADR-033)
+
+- **Rate limit por IP** em login de cliente e admin (e em reset/reenvio de código):
+  excesso retorna `429` com `Retry-After`. Mensagens genéricas no front.
+- **Lockout de brute-force só para `AdminUser`** (5 falhas/15 min → bloqueio 15 min);
+  resposta segue 401 genérico (não revela o bloqueio). Cliente fica só com rate limit
+  (evita DoS de bloqueio de conta).
+- **Anti-timing**: hash fictício quando o e-mail não existe (mitiga enumeração por tempo).
+- **Log de acesso admin** (`AdminAccessLog`): login ok/falho, inativo/bloqueado e 401/403
+  em `/api/admin/*`, com e-mail mascarado. Detalhes em [security.md](security.md).
+- **Token no cliente**: JWT em `localStorage` (sem cookies de auth) — CSRF não se aplica.

@@ -6,7 +6,7 @@ using Store.Domain.ValueObjects;
 
 namespace Store.Application.Customers.Commands;
 
-public sealed record CreateCustomerCommand(string Name, string Email) : ICommand<Guid>;
+public sealed record CreateCustomerCommand(string Name, string Email, string Phone) : ICommand<Guid>;
 
 internal sealed class CreateCustomerCommandValidator : AbstractValidator<CreateCustomerCommand>
 {
@@ -14,6 +14,9 @@ internal sealed class CreateCustomerCommandValidator : AbstractValidator<CreateC
     {
         RuleFor(x => x.Name).NotEmpty().Length(3, 200);
         RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(254);
+        RuleFor(x => x.Phone).NotEmpty()
+            .Matches(@"^[1-9][0-9]9[0-9]{8}$")
+            .WithMessage("Telefone inválido. Informe um celular com DDD: (00) 00000-0000.");
     }
 }
 
@@ -41,7 +44,7 @@ internal sealed class CreateCustomerCommandHandler : ICommandHandler<CreateCusto
         if (await _customers.ExistsByEmailAsync(email.Value, cancellationToken))
             throw new ValidationException($"Já existe cliente com o e-mail '{email.Value}'.");
 
-        var customer = new Customer(command.Name, email);
+        var customer = new Customer(command.Name, email, command.Phone);
         _customers.Add(customer);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return customer.Id;

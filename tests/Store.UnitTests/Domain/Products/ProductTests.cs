@@ -38,6 +38,23 @@ public class ProductTests
         act.Should().Throw<DomainException>();
     }
 
+    // ADR-044 — preço zero bloqueado (produto gratuito não suportado na v1).
+    [Fact]
+    public void Constructor_ZeroPrice_Throws()
+    {
+        var act = () => new Product("Teclado", "x", new Sku("KB-1"),
+            new Money(0m), 1, Guid.NewGuid());
+        act.Should().Throw<DomainException>();
+    }
+
+    [Fact]
+    public void ChangePrice_Zero_Throws()
+    {
+        var product = new Product("Teclado", "x", new Sku("KB-1"), new Money(100m), 1, Guid.NewGuid());
+        var act = () => product.ChangePrice(new Money(0m));
+        act.Should().Throw<DomainException>();
+    }
+
     [Fact]
     public void Constructor_NegativeStock_Throws()
     {
@@ -148,5 +165,91 @@ public class ProductTests
         var product = SampleProduct(stock: 10);
         var act = () => product.EnsureCanBeSold(3);
         act.Should().NotThrow();
+    }
+
+    // ---- Imagens -----------------------------------------------------------
+
+    private static ProductImage AddSampleImage(Product product, string suffix = "a") =>
+        product.AddImage(
+            Guid.NewGuid(),
+            $"product-images/{product.Id}/{suffix}.webp",
+            $"https://cdn/{suffix}.webp",
+            $"https://cdn/{suffix}-thumb.webp",
+            "alt",
+            "image/webp",
+            1234,
+            DateTime.UtcNow);
+
+    [Fact]
+    public void AddImage_First_BecomesMainAutomatically()
+    {
+        var product = SampleProduct();
+        var image = AddSampleImage(product);
+
+        image.IsMain.Should().BeTrue();
+        image.SortOrder.Should().Be(0);
+        product.MainImage.Should().Be(image);
+    }
+
+    [Fact]
+    public void AddImage_Second_IsNotMain_AndOrdered()
+    {
+        var product = SampleProduct();
+        var first = AddSampleImage(product, "a");
+        var second = AddSampleImage(product, "b");
+
+        first.IsMain.Should().BeTrue();
+        second.IsMain.Should().BeFalse();
+        second.SortOrder.Should().Be(1);
+        product.Images.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void SetMainImage_SwitchesMainExclusively()
+    {
+        var product = SampleProduct();
+        var first = AddSampleImage(product, "a");
+        var second = AddSampleImage(product, "b");
+
+        product.SetMainImage(second.Id);
+
+        first.IsMain.Should().BeFalse();
+        second.IsMain.Should().BeTrue();
+        product.Images.Count(i => i.IsMain).Should().Be(1);
+    }
+
+    [Fact]
+    public void SetMainImage_UnknownId_Throws()
+    {
+        var product = SampleProduct();
+        AddSampleImage(product);
+
+        var act = () => product.SetMainImage(Guid.NewGuid());
+        act.Should().Throw<DomainException>();
+    }
+
+    [Fact]
+    public void RemoveImage_PromotesNewMain_WhenMainRemoved()
+    {
+        var product = SampleProduct();
+        var first = AddSampleImage(product, "a");
+        var second = AddSampleImage(product, "b");
+
+        var removed = product.RemoveImage(first.Id);
+
+        removed.Should().Be(first);
+        product.Images.Should().ContainSingle().Which.Should().Be(second);
+        second.IsMain.Should().BeTrue();
+        second.SortOrder.Should().Be(0);
+    }
+
+    [Fact]
+    public void RemoveImage_UnknownId_Throws()
+    {
+        var product = SampleProduct();
+        AddSampleImage(product);
+
+        var act = () => product.RemoveImage(Guid.NewGuid());
+        act.Should().Throw<DomainException>();
     }
 }

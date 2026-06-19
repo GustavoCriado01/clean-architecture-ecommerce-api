@@ -132,6 +132,64 @@ public sealed class CartsEndpointsTests : IntegrationTestBase
     }
 
     [Fact]
+    public async Task Sync_UnionsLocalCartWithBackend_KeepingMaxQuantity()
+    {
+        var categoryId = await CreateCategoryAsAdminAsync();
+        var productB = await CreateProductAsAdminAsync(categoryId, price: 10m, stock: 100);
+        var productC = await CreateProductAsAdminAsync(categoryId, price: 20m, stock: 100);
+        var customerId = await RegisterCustomerAsync();
+        var cartId = await CreateCartAsCustomerAsync(customerId);
+        await AddCartItemAsync(customerId, cartId, productB, quantity: 3); // backend B:3
+
+        AsCustomer(customerId);
+        // Local (anônimo): B:2 (max→3), C:5 (novo).
+        var response = await Client.PostAsJsonAsync("/api/carts/sync", new
+        {
+            items = new[]
+            {
+                new { productId = productB, quantity = 2 },
+                new { productId = productC, quantity = 5 },
+            },
+        });
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var dto = await response.Content.ReadFromJsonAsync<CartDto>(JsonOptions);
+
+        dto!.Items.Should().Contain(i => i.ProductId == productB && i.Quantity == 3);
+        dto.Items.Should().Contain(i => i.ProductId == productC && i.Quantity == 5);
+        dto.Items.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task ReplaceItems_OverwritesCartContents()
+    {
+        var categoryId = await CreateCategoryAsAdminAsync();
+        var oldProduct = await CreateProductAsAdminAsync(categoryId, stock: 10);
+        var newProduct = await CreateProductAsAdminAsync(categoryId, price: 15m, stock: 10);
+        var customerId = await RegisterCustomerAsync();
+        var cartId = await CreateCartAsCustomerAsync(customerId);
+        await AddCartItemAsync(customerId, cartId, oldProduct, quantity: 2);
+
+        AsCustomer(customerId);
+        var response = await Client.PutAsJsonAsync("/api/carts/items", new
+        {
+            items = new[] { new { productId = newProduct, quantity = 3 } },
+        });
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var dto = await response.Content.ReadFromJsonAsync<CartDto>(JsonOptions);
+
+        dto!.Items.Should().ContainSingle(i => i.ProductId == newProduct && i.Quantity == 3);
+        dto.Items.Should().NotContain(i => i.ProductId == oldProduct);
+    }
+
+    [Fact]
+    public async Task Sync_Anonymous_Returns401()
+    {
+        Anonymous();
+        var response = await Client.PostAsJsonAsync("/api/carts/sync", new { items = Array.Empty<object>() });
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
     public async Task CouponPreview_UnknownCoupon_ReturnsInvalid()
     {
         var categoryId = await CreateCategoryAsAdminAsync();

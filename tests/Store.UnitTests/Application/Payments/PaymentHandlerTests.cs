@@ -4,6 +4,7 @@ using Store.Application.Payments.Commands;
 using Store.Application.Payments.Dtos;
 using Store.Application.Payments.Queries;
 using Store.Domain.Customers;
+using Store.Domain.Inventory;
 using Store.Domain.Orders;
 using Store.Domain.Payments;
 using Store.Domain.ValueObjects;
@@ -25,6 +26,9 @@ public sealed class PaymentHandlerTests : IDisposable
         var order = Order.Create("ORD-1", customer, customer.Addresses.Single().Address,
             new[] { (product, 1) }, new Money(5m), null, ApplicationTestHost.FixedUtcNow);
 
+        // Necessário para o consumo de reservas no pagamento aprovado.
+        _host.Products.GetByIdAsync(product.Id, Arg.Any<CancellationToken>()).Returns(product);
+
         var transitions = targetStatus switch
         {
             OrderStatus.Created => Array.Empty<Action<Order>>(),
@@ -35,6 +39,17 @@ public sealed class PaymentHandlerTests : IDisposable
         };
         foreach (var t in transitions) t(order);
         return order;
+    }
+
+    // Reserva ativa para o pedido — pré-condição do caminho feliz de aprovação
+    // (ADR-034): sem reserva ativa, a aprovação é tratada como tardia.
+    private void SetupActiveReservationFor(Order order)
+    {
+        var reservations = order.Items.Select(i => new InventoryReservation(
+            i.ProductId, order.Id, order.CustomerId, i.Quantity,
+            ApplicationTestHost.FixedUtcNow, ApplicationTestHost.FixedUtcNow.AddMinutes(15))).ToList();
+        _host.Reservations.GetByOrderIdAsync(order.Id, Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<InventoryReservation>)reservations);
     }
 
     [Fact]
@@ -82,6 +97,7 @@ public sealed class PaymentHandlerTests : IDisposable
     public async Task SimulateApproval_HappyPath_ApprovesPaymentAndMarksOrderPaid()
     {
         var order = BuildOrderInStatus(OrderStatus.AwaitingPayment);
+        SetupActiveReservationFor(order);
         var payment = new Payment(order.Id, order.Total, "PIX", ApplicationTestHost.FixedUtcNow);
         _host.Payments.GetByIdAsync(payment.Id, Arg.Any<CancellationToken>()).Returns(payment);
         _host.Orders.GetByIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(order);
@@ -93,7 +109,8 @@ public sealed class PaymentHandlerTests : IDisposable
         order.Status.Should().Be(OrderStatus.Paid);
         _host.Payments.Received(1).Update(payment);
         _host.Orders.Received(1).Update(order);
-        await _host.UnitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        // Caminho feliz agora salva a aprovação e a criação de frete (transações separadas).
+        await _host.UnitOfWork.Received().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -121,6 +138,72 @@ public sealed class PaymentHandlerTests : IDisposable
         await _host.UnitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
+    // BUGFIX SPRINT — bug 6: pagamento aprovado deve transicionar o pedido para Paid
+    // sem depender de um segundo round-trip do frontend.
+    [Fact]
+    public async Task CreatePayment_CreditCardApproved_MarksOrderAsPaid()
+    {
+        var order = BuildOrderInStatus(OrderStatus.Created);
+        SetupActiveReservationFor(order);
+        _host.Orders.GetByIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(order);
+        _host.Vault
+            .ChargeAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Money>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new Store.Application.Abstractions.Services.VaultChargeResult(true, null));
+
+        var handler = _host.CommandHandler<CreatePaymentCommand, Guid>();
+        await handler.HandleAsync(
+            new CreatePaymentCommand(
+                order.Id,
+                "CreditCard",
+                CardData: new CreditCardData("Ana", "4111111111111111", 12, DateTime.UtcNow.Year + 1),
+                Cvv: "123"),
+            default);
+
+        // Cartão aprovado passa pelo fluxo unificado: pedido pago + reserva consumida.
+        order.Status.Should().Be(OrderStatus.Paid);
+        _host.Payments.Received(1).Add(Arg.Any<Payment>());
+        await _host.UnitOfWork.Received().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    // BUGFIX SPRINT — bug 6: pagamento recusado mantém o pedido em AwaitingPayment.
+    [Fact]
+    public async Task CreatePayment_CreditCardRefused_KeepsOrderAwaitingPayment()
+    {
+        var order = BuildOrderInStatus(OrderStatus.Created);
+        _host.Orders.GetByIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(order);
+        _host.Vault
+            .ChargeAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Money>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new Store.Application.Abstractions.Services.VaultChargeResult(false, "saldo insuficiente"));
+
+        var handler = _host.CommandHandler<CreatePaymentCommand, Guid>();
+        await handler.HandleAsync(
+            new CreatePaymentCommand(
+                order.Id,
+                "CreditCard",
+                CardData: new CreditCardData("Ana", "4111111111111111", 12, DateTime.UtcNow.Year + 1),
+                Cvv: "123"),
+            default);
+
+        order.Status.Should().Be(OrderStatus.AwaitingPayment);
+        _host.Payments.Received(1).Add(Arg.Is<Payment>(p => p.Status == PaymentStatus.Refused));
+    }
+
+    // BUGFIX SPRINT — bug 6: para métodos não-cartão, o pagamento fica Pending e
+    // o pedido vai apenas para AwaitingPayment. A transição para Paid acontece
+    // depois, em SimulatePaymentApproval.
+    [Fact]
+    public async Task CreatePayment_PixPendingPath_LeavesOrderAwaitingPayment()
+    {
+        var order = BuildOrderInStatus(OrderStatus.Created);
+        _host.Orders.GetByIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(order);
+
+        var handler = _host.CommandHandler<CreatePaymentCommand, Guid>();
+        await handler.HandleAsync(new CreatePaymentCommand(order.Id, "PIX"), default);
+
+        order.Status.Should().Be(OrderStatus.AwaitingPayment);
+        _host.Payments.Received(1).Add(Arg.Is<Payment>(p => p.Status == PaymentStatus.Pending));
+    }
+
     [Fact]
     public async Task GetPaymentById_NotFound_Throws()
     {
@@ -142,4 +225,5 @@ public sealed class PaymentHandlerTests : IDisposable
         dto.Id.Should().Be(payment.Id);
         dto.Method.Should().Be("PIX");
     }
+
 }

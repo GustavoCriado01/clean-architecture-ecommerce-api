@@ -14,8 +14,11 @@ internal static class TestFactories
     public static Category SampleCategory(string name = "Eletrônicos", string slug = "eletronicos")
         => new(name, slug);
 
-    public static Customer SampleCustomer(string name = "Ana Silva", string email = "ana@example.com")
-        => new(name, new Email(email));
+    public static Customer SampleCustomer(
+        string name = "Ana Silva",
+        string email = "ana@example.com",
+        string phone = "11999999999")
+        => new(name, new Email(email), phone);
 
     public static Product SampleProduct(
         string name = "Mouse Gamer",

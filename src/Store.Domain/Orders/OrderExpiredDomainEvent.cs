@@ -1,0 +1,8 @@
+using Store.Domain.Common;
+
+namespace Store.Domain.Orders;
+
+public sealed record OrderExpiredDomainEvent(Guid OrderId) : IDomainEvent
+{
+    public DateTime OccurredOn { get; } = DateTime.UtcNow;
+}

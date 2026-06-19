@@ -1,6 +1,7 @@
 using FluentValidation;
 using Store.Application.Abstractions.Messaging;
 using Store.Application.Abstractions.Persistence;
+using Store.Application.Abstractions.Services;
 using Store.Application.Common;
 using Store.Domain.Carts;
 using Store.Domain.Products;
@@ -24,17 +25,20 @@ internal sealed class UpdateCartItemQuantityCommandHandler : ICommandHandler<Upd
     private readonly ICartRepository _carts;
     private readonly IProductRepository _products;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IDateTimeProvider _clock;
     private readonly IValidator<UpdateCartItemQuantityCommand> _validator;
 
     public UpdateCartItemQuantityCommandHandler(
         ICartRepository carts,
         IProductRepository products,
         IUnitOfWork unitOfWork,
+        IDateTimeProvider clock,
         IValidator<UpdateCartItemQuantityCommand> validator)
     {
         _carts = carts;
         _products = products;
         _unitOfWork = unitOfWork;
+        _clock = clock;
         _validator = validator;
     }
 
@@ -49,6 +53,7 @@ internal sealed class UpdateCartItemQuantityCommandHandler : ICommandHandler<Upd
             ?? throw new NotFoundException(nameof(Product), command.ProductId);
 
         cart.ChangeItemQuantity(product, command.Quantity);
+        cart.Touch(_clock.UtcNow);
         _carts.Update(cart);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
     }

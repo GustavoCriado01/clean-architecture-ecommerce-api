@@ -57,7 +57,12 @@ internal sealed class CalculateShippingQueryHandler : IQueryHandler<CalculateShi
             .Select(i => new ShippingItem(i.ProductId, i.Quantity))
             .ToList();
 
-        var cost = await _shipping.CalculateAsync(address, items, cancellationToken);
-        return new ShippingQuoteDto(cost.ToDto());
+        var calc = await _shipping.CalculateAsync(address, items, cancellationToken);
+        return new ShippingQuoteDto(
+            calc.Cost.ToDto(),
+            calc.EstimatedDeliveryDays,
+            calc.IsEstimated,
+            calc.ServiceName,
+            calc.Message);
     }
 }

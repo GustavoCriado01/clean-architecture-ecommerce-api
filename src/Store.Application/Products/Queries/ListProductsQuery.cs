@@ -1,6 +1,6 @@
-using Mapster;
 using Store.Application.Abstractions.Messaging;
 using Store.Application.Abstractions.Persistence;
+using Store.Application.Abstractions.Services;
 using Store.Application.Common;
 using Store.Application.Products.Dtos;
 
@@ -11,10 +11,20 @@ public sealed record ListProductsQuery(int Page = 1, int PageSize = 20) : IQuery
 internal sealed class ListProductsQueryHandler : IQueryHandler<ListProductsQuery, PagedResult<ProductSummaryDto>>
 {
     private readonly IProductRepository _products;
+    private readonly IWishlistRepository _wishlist;
+    private readonly IInventoryReservationRepository _reservations;
+    private readonly ICurrentUserService _currentUser;
 
-    public ListProductsQueryHandler(IProductRepository products)
+    public ListProductsQueryHandler(
+        IProductRepository products,
+        IWishlistRepository wishlist,
+        IInventoryReservationRepository reservations,
+        ICurrentUserService currentUser)
     {
         _products = products;
+        _wishlist = wishlist;
+        _reservations = reservations;
+        _currentUser = currentUser;
     }
 
     public async Task<PagedResult<ProductSummaryDto>> HandleAsync(ListProductsQuery query, CancellationToken cancellationToken)
@@ -22,10 +32,9 @@ internal sealed class ListProductsQueryHandler : IQueryHandler<ListProductsQuery
         var pagination = new PaginationRequest(query.Page, query.PageSize);
         var result = await _products.ListAsync(pagination, cancellationToken);
 
-        return new PagedResult<ProductSummaryDto>(
-            result.Items.Select(p => p.Adapt<ProductSummaryDto>()).ToList(),
-            result.Page,
-            result.PageSize,
-            result.TotalCount);
+        var items = await ProductFavoriteMapper.ToSummariesAsync(
+            result.Items, _wishlist, _reservations, _currentUser, cancellationToken);
+
+        return new PagedResult<ProductSummaryDto>(items, result.Page, result.PageSize, result.TotalCount);
     }
 }

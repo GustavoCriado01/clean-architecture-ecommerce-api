@@ -24,6 +24,9 @@ internal sealed class HttpCurrentUserService : ICurrentUserService
     public string? UserEmail =>
         _accessor.HttpContext?.User.FindFirstValue(ClaimTypes.Email);
 
+    public string? UserRole =>
+        _accessor.HttpContext?.User.FindFirstValue(ClaimTypes.Role);
+
     public bool IsAuthenticated =>
         _accessor.HttpContext?.User?.Identity?.IsAuthenticated ?? false;
 }

@@ -12,6 +12,12 @@ public sealed class Cart : AggregateRoot
     public Guid CustomerId { get; private set; }
     public IReadOnlyCollection<CartItem> Items => _items.AsReadOnly();
 
+    // Auditoria temporal usada pela recuperação de carrinho abandonado: o motor
+    // considera "abandono" a partir do tempo sem atualização (UpdatedAt). É
+    // marcado em toda mutação via Touch(), chamado pelos handlers de carrinho.
+    public DateTime CreatedAt { get; private set; }
+    public DateTime UpdatedAt { get; private set; }
+
     public Money Total =>
         _items.Count == 0
             ? Money.Zero()
@@ -20,11 +26,21 @@ public sealed class Cart : AggregateRoot
 
     private Cart() { }
 
-    public Cart(Guid customerId)
+    public Cart(Guid customerId, DateTime? now = null)
     {
         if (customerId == Guid.Empty) throw new DomainException("Cliente é obrigatório.");
         CustomerId = customerId;
+        var current = now ?? DateTime.UtcNow;
+        CreatedAt = current;
+        UpdatedAt = current;
     }
+
+    /// <summary>
+    /// Marca o carrinho como atualizado agora. Os handlers chamam após cada
+    /// mutação (add/change/remove/clear) para que a janela de "abandono" do
+    /// motor de recuperação reflita a última interação real do cliente.
+    /// </summary>
+    public void Touch(DateTime now) => UpdatedAt = now;
 
     public void AddItem(Product product, int quantity)
     {

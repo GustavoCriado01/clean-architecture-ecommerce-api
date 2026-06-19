@@ -21,7 +21,7 @@ public sealed class CustomerHandlerTests : IDisposable
         _host.Customers.ExistsByEmailAsync("ana@example.com", Arg.Any<CancellationToken>()).Returns(true);
 
         var handler = _host.CommandHandler<CreateCustomerCommand, Guid>();
-        var cmd = new CreateCustomerCommand("Ana Silva", "ana@example.com");
+        var cmd = new CreateCustomerCommand("Ana Silva", "ana@example.com", "11999999999");
 
         await FluentActions.Awaiting(() => handler.HandleAsync(cmd, default))
             .Should().ThrowAsync<ValidationException>().WithMessage("*ana@example.com*");
@@ -36,7 +36,7 @@ public sealed class CustomerHandlerTests : IDisposable
         _host.Customers.ExistsByEmailAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(false);
 
         var handler = _host.CommandHandler<CreateCustomerCommand, Guid>();
-        var id = await handler.HandleAsync(new CreateCustomerCommand("Ana Silva", "ana@example.com"), default);
+        var id = await handler.HandleAsync(new CreateCustomerCommand("Ana Silva", "ana@example.com", "11999999999"), default);
 
         id.Should().NotBeEmpty();
         _host.Customers.Received(1).Add(Arg.Is<Customer>(c => c.Email.Value == "ana@example.com"));
@@ -49,7 +49,7 @@ public sealed class CustomerHandlerTests : IDisposable
         var handler = _host.CommandHandler<CreateCustomerCommand, Guid>();
 
         await FluentActions.Awaiting(() =>
-                handler.HandleAsync(new CreateCustomerCommand("Ana Silva", "nao-eh-email"), default))
+                handler.HandleAsync(new CreateCustomerCommand("Ana Silva", "nao-eh-email", "11999999999"), default))
             .Should().ThrowAsync<ValidationException>();
 
         _host.Customers.DidNotReceive().Add(Arg.Any<Customer>());
@@ -65,7 +65,7 @@ public sealed class CustomerHandlerTests : IDisposable
         var handler = _host.CommandHandler<UpdateCustomerCommand>();
 
         await FluentActions.Awaiting(() =>
-                handler.HandleAsync(new UpdateCustomerCommand(customer.Id, "Ana", "new@example.com"), default))
+                handler.HandleAsync(new UpdateCustomerCommand(customer.Id, "Ana", "new@example.com", "11999999999"), default))
             .Should().ThrowAsync<ValidationException>();
     }
 
@@ -76,7 +76,7 @@ public sealed class CustomerHandlerTests : IDisposable
         _host.Customers.GetByIdAsync(customer.Id, Arg.Any<CancellationToken>()).Returns(customer);
 
         var handler = _host.CommandHandler<UpdateCustomerCommand>();
-        await handler.HandleAsync(new UpdateCustomerCommand(customer.Id, "Ana Maria", "ana@example.com"), default);
+        await handler.HandleAsync(new UpdateCustomerCommand(customer.Id, "Ana Maria", "ana@example.com", "11999999999"), default);
 
         await _host.Customers.DidNotReceive().ExistsByEmailAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
         customer.Name.Should().Be("Ana Maria");

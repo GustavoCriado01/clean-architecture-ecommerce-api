@@ -11,7 +11,7 @@
 
   <ItemGroup>
     <PackageReference Include="FluentAssertions" Version="6.12.1" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.0" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.1" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.6.0" />
     <PackageReference Include="NSubstitute" Version="5.3.0" />
     <PackageReference Include="xunit" Version="2.4.2" />
@@ -28,6 +28,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Store.Domain\Store.Domain.csproj" />
     <ProjectReference Include="..\..\src\Store.Application\Store.Application.csproj" />
+    <ProjectReference Include="..\..\src\Store.Infrastructure\Store.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>
