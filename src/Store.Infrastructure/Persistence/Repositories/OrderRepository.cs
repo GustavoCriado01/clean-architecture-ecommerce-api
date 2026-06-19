@@ -107,19 +107,17 @@ internal sealed class OrderRepository : IOrderRepository
         };
 
         // "Preso" = última transição de status (max CreatedAt no histórico) anterior
-        // ao cutoff. Sem histórico, cai no CreatedAt do próprio pedido.
-        var lastChange =
-            from h in _db.OrderStatusHistory
-            group h by h.OrderId into g
-            select new { OrderId = g.Key, LastAt = g.Max(x => x.CreatedAt) };
-
+        // ao cutoff. Sem histórico, cai no CreatedAt do próprio pedido. Usamos uma
+        // subconsulta correlacionada (Max nullable + COALESCE) em vez de um group-join
+        // com DefaultIfEmpty porque o EF Core 8 não traduz a projeção condicional
+        // sobre o lado direito de um left join agrupado.
         var query =
             from o in _db.Orders
             where intermediate.Contains(o.Status)
-            join lc in lastChange on o.Id equals lc.OrderId into lcj
-            from lc in lcj.DefaultIfEmpty()
-            let effectiveAt = lc != null ? lc.LastAt : o.CreatedAt
-            where effectiveAt < utcCutoff
+            let lastChangeAt = _db.OrderStatusHistory
+                .Where(h => h.OrderId == o.Id)
+                .Max(h => (DateTime?)h.CreatedAt)
+            where (lastChangeAt ?? o.CreatedAt) < utcCutoff
             orderby o.CreatedAt
             select o;
 
