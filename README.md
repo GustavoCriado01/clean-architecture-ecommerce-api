@@ -10,6 +10,10 @@
 ![Build](https://img.shields.io/badge/build-passing-brightgreen)
 ![License](https://img.shields.io/badge/license-portfolio-lightgrey)
 
+> **Frontend em repositório separado** (privado): `GustavoCriado01/ecommerce-frontend`
+> (Storefront + Admin em React/TypeScript/Vite). Este repositório contém **apenas o backend
+> (.NET 8 + Worker)**. Os dois conversam via API REST (`X-Correlation-Id` ponta a ponta).
+
 ---
 
 ## ✨ Em uma linha
@@ -20,16 +24,32 @@ API REST de e-commerce construída em camadas (Domain / Application / Infrastruc
 
 ## 🚀 Funcionalidades
 
-- 📦 **Catálogo** — categorias e produtos (CRUD admin, busca textual, gestão de estoque, upload de imagem).
+- 📦 **Catálogo** — categorias e produtos (CRUD admin, busca textual, gestão de estoque, múltiplas imagens por produto com imagem principal).
 - 👤 **Clientes** — cadastro público, múltiplos endereços, consulta de CEP via ViaCep.
 - 🛍️ **Carrinho** — adicionar/remover/limpar itens, recálculo automático, preview de cupom e frete.
+- ❤️ **Favoritos (wishlist)** — toggle por produto (idempotente, sem duplicar), listagem paginada "mais recentes primeiro", `isFavorite` nas listagens de produto (sem N+1). Endpoints em `/api/wishlist`.
+- 🔄 **Carrinho + wishlist anônimos e persistentes** — funcionam deslogado (localStorage), e no **login** fazem UNIÃO com a conta sem perder/duplicar (`/api/wishlist/merge`, `/api/carts/sync`); preparado para múltiplos dispositivos. Ver ADR-025.
+- 🧾 **Notas Fiscais (NF-e)** — CRUD manual no admin com upload de PDF/XML (R2), 1 nota por pedido, status `AwaitingInvoice`/`InvoiceIssued`, timeline + e-mails ao cliente, leitura da própria nota pelo cliente. Endpoints em `/api/invoices`. Ver ADR-026.
+- 📦 **Reserva de estoque concorrente** — separa físico/reservado/disponível (`InventoryReservation`): reserva no fechamento do pedido (lock pessimista `SELECT FOR UPDATE`), consumo no pagamento, liberação na recusa/cancelamento, expiração via Hangfire. Resolve o "último item" sem oversell. Ver [docs/INVENTORY.md](docs/INVENTORY.md) e ADR-027.
+- 📊 **Dashboard executivo** — `GET /api/dashboard` agrega tudo no banco (receita/ticket/clientes com comparativo, receita por dia/mês, pedidos por status, top produtos/categorias/clientes, pagamentos, estoque, cupons). Admin com filtro de período, gráficos e auto-refresh. Ver [docs/DASHBOARD.md](docs/DASHBOARD.md) e ADR-028.
+- 📒 **Movimentações de estoque (livro-razão imutável)** — `InventoryMovement` audita toda entrada/saída/reserva/ajuste com saldos físico/reservado/disponível antes e depois. Endpoints `/api/inventory-movements` (+por produto); ajuste manual exige motivo. Ver [docs/INVENTORY-MOVEMENTS.md](docs/INVENTORY-MOVEMENTS.md) e ADR-029.
 - 💳 **Pedidos** — criação a partir do carrinho, transição de status (`Pending → Paid → Shipped → Delivered`), cancelamento, snapshot do produto no momento do pedido.
 - 💰 **Pagamentos** — gateway fake configurável (`AlwaysApprove` / `AlwaysRefuse` / `Random`); aprovação dispara `OrderPaidDomainEvent` automaticamente.
 - 🎟️ **Cupons** — desconto fixo/percentual, validação de expiração, sem total negativo.
 - 🔐 **Autenticação JWT** (HS256) com policies `AdminOnly` / `CustomerOrAdmin` e proteção anti-IDOR.
-- 📤 **Storage** plugável: filesystem local ou Azure Blob (com Azurite para dev).
+- 📤 **Storage** plugável (`IFileStorageProvider`): filesystem local (dev), **Cloudflare R2** (prod) ou Azure Blob; imagens otimizadas p/ WebP + thumbnail. Ver [docs/STORAGE.md](docs/STORAGE.md).
+- 🎨 **Identidade visual** white-label: nome, cores e **logo + banner da home** (upload na tela de Identidade da Loja, via R2) — aplicada ao storefront e aos e-mails.
 - 🩺 **Health checks** cloud-ready (`/health`, `/health/ready`, `/health/live`) com Postgres + storage.
 - 📊 **Observabilidade** — Serilog + CorrelationId middleware, Application Insights opt-in.
+- 🔔 **Central de Alertas Operacionais** — visão acionável e deduplicada do que precisa de atenção (pedidos travados, integrações falhando, estoque baixo, jobs com erro, problemas operacionais espelhados) sem ler logs nem o dashboard do Hangfire; detecção via Worker + reopen com cooldown; ações acknowledge/resolve/ignore (só Administrator) auditadas; card no Dashboard. Endpoints em `/api/admin/operational-alerts`. Ver [docs/operations.md](docs/operations.md) e ADR-041.
+- ⚖️ **Reconciliação Financeira / Fechamento** — área Financeiro que compara o que a loja registrou com o que o gateway confirmou/liquidou por período, separando **bruto, líquido, taxa, estorno e divergência real** (taxa não é erro); classifica divergências (faltante, valor, status, chargeback, duplicidade…), gera alerta/issue quando crítico, com provider abstrato (`Fake` na v1, Mercado Pago futuro) e job diário opcional. Endpoints em `/api/admin/financial-reconciliation`. Ver [docs/payment.md](docs/payment.md) e ADR-042.
+- 🩹 **Saneamento diário de inconsistências** — `DailyConsistencyCheckJob`: rede de segurança que reexecuta rotinas idempotentes (catch-all) e **detecta/escala** o que escapou dos jobs rápidos (reserva órfã, pedido terminal com pagamento aprovado, pagamento duplicado, frete/estorno presos, movimento de estoque ausente). Auto-corrige **só o seguro**; o resto vira issue/alerta — nunca cobra/baixa estoque/aprova/cria frete em duplicidade nem reabre pedido cancelado. Suporta DryRun. Ver [docs/operations.md](docs/operations.md) e ADR-043.
+- 🛡️ **Proteção contra erro humano** — ações sensíveis (ajuste de estoque, cancelamento, estorno, alerta crítico) com confirmação reforçada (digitar o número do pedido), motivo obrigatório, prévia/limites de estoque (`xmin` + saída grande), preço/cupom sem zero e mensagens claras (`code` no ProblemDetails); backend é a fonte final. Ver [docs/decisions.md](docs/decisions.md) e ADR-044.
+- 🔒 **LGPD / Privacidade** — aceite de Termos/Política no cadastro, consentimento de marketing opt-in reversível, e **exclusão de conta** com aprovação do Admin → **anonimização básica** idempotente (mascarra PII, revoga marketing, invalida sessões/tokens, remove endereços/carrinho/wishlist) **preservando** pedidos/pagamentos/auditoria. Tela Admin **Privacidade / LGPD** e área **Privacidade e dados** do cliente. Ver [docs/privacy.md](docs/privacy.md) e ADR-045.
+- 🎚️ **Feature Flags / Kill Switch operacional** — liga/desliga comportamentos críticos (pagamento, cotação de frete, criação automática de envio, **checkout/carrinho/manutenção da loja**, jobs) em runtime pelo Admin, sem deploy. Flags persistidas + catálogo + cache + default seguro; críticas exigem motivo e geram alerta ao desligar; Store recebe só flags públicas. Backend é a barreira (409 `feature_disabled`). Flags ainda **planejadas** aparecem como "Planejada" e não podem ser alteradas (nada de botão que não faz nada). Ver [docs/feature-flags.md](docs/feature-flags.md) e ADR-046/048.
+- 📤 **Exportação de dados no Admin (CSV/XLSX)** — Pedidos/Clientes/Produtos respeitando filtros, RBAC dedicado (`Export*`), LGPD (cliente anonimizado mascarado, CPF só Administrator) e limites; tudo auditado. Ver [docs/exports.md](docs/exports.md) e ADR-047.
+- 📋 **Regras de negócio e fluxos documentados** — documento central de regras ([docs/business-rules.md](docs/business-rules.md)), mapa de fluxos ponta a ponta ([docs/e2e-flows.md](docs/e2e-flows.md)) e plano de testes E2E ([docs/testing/e2e-plan.md](docs/testing/e2e-plan.md)); janela de cancelamento do cliente (só antes do envio) e `Order.UpdatedAt`. Ver ADR-048.
+- 🔎 **Logs estruturados com correlação cruzada** — JSONL (Serilog + `CompactJsonFormatter`) em arquivo por processo (`logs/backend-*.jsonl`/`logs/worker-*.jsonl`), com `correlationId` atravessando request HTTP → handler → providers → Worker/jobs. Abra um pedido e ache nos logs todo o rastro (checkout, pagamento, webhook, estoque, frete, jobs). `correlationId` no `ProblemDetails` vira **"Código de suporte"** na Store/Admin. Sanitização de PII/segredos. Ver [docs/observability.md](docs/observability.md) e ADR-049.
 - 📄 **Swagger/OpenAPI** com botão Authorize e cadeado por endpoint protegido.
 
 ---
@@ -45,7 +65,7 @@ API REST de e-commerce construída em camadas (Domain / Application / Infrastruc
 | Validação | FluentValidation |
 | Logging | Serilog + `Enrich.FromLogContext` |
 | Auth | JWT Bearer (HS256) com `JwtSecurityTokenHandler` |
-| Storage | `Azure.Storage.Blobs` ou filesystem local |
+| Storage | Cloudflare R2 (`AWSSDK.S3`), Azure Blob ou filesystem local; otimização `SixLabors.ImageSharp` |
 | Telemetria | Application Insights (opt-in) |
 | Testes | xUnit, NSubstitute, FluentAssertions |
 | Integração | Testcontainers (Postgres real) + `WebApplicationFactory` |
@@ -94,8 +114,9 @@ Detalhes em [docs/architecture.md](docs/architecture.md).
 ├── src/
 │   ├── Store.Domain/              # Entidades, VOs, eventos, exceptions
 │   ├── Store.Application/         # Commands, queries, handlers, validators
-│   ├── Store.Infrastructure/      # EF Core, repos, UoW, ViaCep, Storage
-│   └── Store.Api/                 # Controllers, Auth, Middleware, Program.cs
+│   ├── Store.Infrastructure/      # EF Core, repos, UoW, ViaCep, Storage, E-mail (Resend/Fake)
+│   ├── Store.Api/                 # Controllers, Auth, Middleware, Program.cs
+│   └── Store.Worker/              # Hangfire: jobs diários + fila "emails"
 ├── tests/
 │   ├── Store.UnitTests/           # 244 testes (Domain + Application)
 │   └── Store.IntegrationTests/    # 66 testes (API + DB via Testcontainers)
@@ -106,7 +127,9 @@ Detalhes em [docs/architecture.md](docs/architecture.md).
 │   ├── database.md                # Schema, índices, migrations
 │   ├── testing.md                 # Estratégia, Testcontainers, helpers
 │   ├── cloud-azure.md             # App Service, Container Apps, Blob, AppInsights
-│   └── decisions.md               # 19 ADRs consolidados
+│   ├── STORAGE.md                 # Object storage: Cloudflare R2 / Local / Azure Blob
+│   ├── EMAILS.md                  # E-mail assíncrono: Resend, Hangfire, EmailLogs
+│   └── decisions.md               # ADRs consolidados (inclui ADR-021 e-mail)
 ├── docker-compose.yml             # postgres + api + azurite (profile)
 ├── Dockerfile                     # build multi-stage, runtime aspnet:8.0
 ├── Store.sln
@@ -192,9 +215,11 @@ dotnet test Store.sln --nologo
 
 | Suite | Quantidade | Tempo |
 |---|---|---|
-| 🧪 Unitários (Domain + Application) | **244** ✅ | ~260 ms |
-| 🔌 Integração (API + DB) | **66** ✅ | ~6 s |
-| **Total** | **310 verdes** | |
+| 🧪 Unitários (Domain + Application) | **809** ✅ | ~2 s |
+| 🔌 Integração (API + DB) | **304** ✅ | ~1 min |
+| **Total backend** | **1113 verdes** | |
+
+Frontend: **220** (storefront) + **162** (admin) testes verdes.
 
 Cobertura, helpers (`PostgresFixture`, `CustomWebApplicationFactory`, `AuthTokenHelper`, `IntegrationTestBase`) e estratégia de testes em [docs/testing.md](docs/testing.md).
 
@@ -205,7 +230,7 @@ Cobertura, helpers (`PostgresFixture`, `CustomWebApplicationFactory`, `AuthToken
 A aplicação está pronta para rodar em **Azure App Service for Linux Container** ou **Azure Container Apps**, com:
 
 - **Azure Database for PostgreSQL** (`SslMode=Require` documentado).
-- **Azure Blob Storage** via provider switch (`Storage:Provider=AzureBlob`).
+- **Cloudflare R2** (default de prod) ou **Azure Blob** via provider switch (`Storage:Provider`). Ver [docs/STORAGE.md](docs/STORAGE.md).
 - **Application Insights** opt-in (`APPLICATIONINSIGHTS_CONNECTION_STRING`).
 - **ForwardedHeaders** opt-in para proxy/Front Door.
 - **Azurite** local para testar Blob sem custo.
@@ -225,7 +250,8 @@ Service Bus, Redis e Key Vault são tratados como roadmap em [docs/cloud-azure.m
 | Banco de dados (schema, migrations, VOs) | [docs/database.md](docs/database.md) |
 | Testes (pirâmide, Testcontainers, helpers) | [docs/testing.md](docs/testing.md) |
 | Cloud / Azure (env vars, App Service, Container Apps) | [docs/cloud-azure.md](docs/cloud-azure.md) |
-| Decisões técnicas (19 ADRs consolidados) | [docs/decisions.md](docs/decisions.md) |
+| E-mail (Resend, Hangfire, EmailLogs, templates HTML white-label) | [docs/EMAILS.md](docs/EMAILS.md) |
+| Decisões técnicas (ADRs consolidados) | [docs/decisions.md](docs/decisions.md) |
 
 ---
 
@@ -239,6 +265,9 @@ Toda configuração sensível vem de variáveis de ambiente. Use [`.env.example`
 - `Jwt__Key`, `Jwt__Issuer`, `Jwt__Audience`
 - `Storage__AzureConnectionString`
 - `ApplicationInsights__ConnectionString`
+- `Email__Resend__ApiKey` — chave do Resend; **só** por env/secret, nunca versionada (ver [docs/EMAILS.md](docs/EMAILS.md))
+- `Branding__*` — identidade visual **white-label** dos e-mails (nome, logo, cores, suporte, site); default por ambiente, sobreposto pela tela *Identidade da loja* do admin (`GET/PUT /api/store-settings`). Tudo opcional, com defaults neutros (ver [docs/EMAILS.md](docs/EMAILS.md#marca-dos-e-mails--white-label-seção-branding))
+- `Hangfire__Dashboard__Username` / `Hangfire__Dashboard__Password` — protegem o dashboard do Worker em produção
 
 Os `appsettings.Development.json` contêm apenas valores **dev-only** (senha `store`, JWT key prefixada `dev-only-secret-...`). Os arquivos `appsettings.json` e `appsettings.Production.json` deixam todos os secrets vazios.
 
