@@ -39,3 +39,6 @@ src/Store.Api/storage/
 
 ## Claude Code (config local)
 .claude/
+
+## Artefatos de runtime do dev-up.sh (logs/PIDs/URLs de túnel)
+.devrun/
