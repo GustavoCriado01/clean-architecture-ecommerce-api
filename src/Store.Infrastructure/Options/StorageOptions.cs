@@ -14,7 +14,7 @@ public sealed class StorageOptions
     public StorageProvider Provider { get; set; } = StorageProvider.Local;
 
     /// <summary>Tamanho máximo de upload aceito (MB). Validado na Application/API.</summary>
-    public int MaxUploadSizeMb { get; set; } = 5;
+    public int MaxUploadSizeMb { get; set; } = 15;
 
     // ---- Local ------------------------------------------------------------
     public string LocalBasePath { get; set; } = "./storage";

@@ -9,7 +9,7 @@ public sealed class StorageUploadOptions
 {
     public const string SectionName = "Storage";
 
-    public int MaxUploadSizeMb { get; set; } = 5;
+    public int MaxUploadSizeMb { get; set; } = 15;
 
     public long MaxUploadSizeBytes => MaxUploadSizeMb * 1024L * 1024L;
 }

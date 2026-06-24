@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using FluentValidation;
 using Mapster;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Store.Application.Abstractions.Messaging;
 using Store.Application.Abstractions.Persistence;
@@ -55,6 +57,7 @@ internal sealed class AddProductImageCommandHandler : ICommandHandler<AddProduct
     private readonly IUnitOfWork _unitOfWork;
     private readonly IDateTimeProvider _clock;
     private readonly IValidator<AddProductImageCommand> _validator;
+    private readonly ILogger<AddProductImageCommandHandler> _logger;
 
     public AddProductImageCommandHandler(
         IProductRepository products,
@@ -62,7 +65,8 @@ internal sealed class AddProductImageCommandHandler : ICommandHandler<AddProduct
         IImageProcessor imageProcessor,
         IUnitOfWork unitOfWork,
         IDateTimeProvider clock,
-        IValidator<AddProductImageCommand> validator)
+        IValidator<AddProductImageCommand> validator,
+        ILogger<AddProductImageCommandHandler> logger)
     {
         _products = products;
         _storage = storage;
@@ -70,6 +74,7 @@ internal sealed class AddProductImageCommandHandler : ICommandHandler<AddProduct
         _unitOfWork = unitOfWork;
         _clock = clock;
         _validator = validator;
+        _logger = logger;
     }
 
     public async Task<ProductImageDto> HandleAsync(AddProductImageCommand command, CancellationToken cancellationToken)
@@ -79,33 +84,64 @@ internal sealed class AddProductImageCommandHandler : ICommandHandler<AddProduct
         var product = await _products.GetByIdAsync(command.ProductId, cancellationToken)
             ?? throw new NotFoundException(nameof(Product), command.ProductId);
 
-        var imageId = Guid.NewGuid();
-        var originalKey = StorageKeys.ProductImage(product.Id, imageId);
-        var thumbKey = StorageKeys.ProductImageThumbnail(product.Id, imageId);
+        // Tamanho de entrada para telemetria (alguns streams não são seekable).
+        var inputBytes = command.Content.CanSeek ? command.Content.Length : -1L;
+        var stopwatch = Stopwatch.StartNew();
+        _logger.LogInformation(
+            "Upload de imagem iniciado. ProductId={ProductId} FileName={FileName} ContentType={ContentType} InputBytes={InputBytes}",
+            command.ProductId, command.FileName, command.ContentType, inputBytes);
 
-        // Otimiza (WebP + thumb) e envia ao storage ANTES de tocar no domínio.
-        using var processed = await _imageProcessor.ProcessAsync(command.Content, cancellationToken);
+        try
+        {
+            var imageId = Guid.NewGuid();
+            var originalKey = StorageKeys.ProductImage(product.Id, imageId);
+            var thumbKey = StorageKeys.ProductImageThumbnail(product.Id, imageId);
 
-        var original = await _storage.UploadAsync(
-            new FileStorageUpload(processed.Original, originalKey, processed.ContentType), cancellationToken);
-        await _storage.UploadAsync(
-            new FileStorageUpload(processed.Thumbnail, thumbKey, processed.ContentType), cancellationToken);
+            // Otimiza (WebP + thumb) e envia ao storage ANTES de tocar no domínio.
+            using var processed = await _imageProcessor.ProcessAsync(command.Content, cancellationToken);
 
-        var thumbUrl = _storage.GetPublicUrl(thumbKey);
+            var original = await _storage.UploadAsync(
+                new FileStorageUpload(processed.Original, originalKey, processed.ContentType), cancellationToken);
+            await _storage.UploadAsync(
+                new FileStorageUpload(processed.Thumbnail, thumbKey, processed.ContentType), cancellationToken);
 
-        var image = product.AddImage(
-            imageId: imageId,
-            storageKey: original.StorageKey,
-            url: original.PublicUrl,
-            thumbnailUrl: thumbUrl,
-            altText: command.AltText ?? string.Empty,
-            contentType: original.ContentType,
-            sizeBytes: original.SizeBytes,
-            createdAt: _clock.UtcNow);
+            var thumbUrl = _storage.GetPublicUrl(thumbKey);
 
-        _products.Update(product);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+            var image = product.AddImage(
+                imageId: imageId,
+                storageKey: original.StorageKey,
+                url: original.PublicUrl,
+                thumbnailUrl: thumbUrl,
+                altText: command.AltText ?? string.Empty,
+                contentType: original.ContentType,
+                sizeBytes: original.SizeBytes,
+                createdAt: _clock.UtcNow);
 
-        return image.Adapt<ProductImageDto>();
+            _products.Update(product);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+            stopwatch.Stop();
+            _logger.LogInformation(
+                "Upload de imagem concluído. ProductId={ProductId} ImageId={ImageId} StoredBytes={StoredBytes} ElapsedMs={ElapsedMs}",
+                command.ProductId, imageId, original.SizeBytes, stopwatch.ElapsedMilliseconds);
+
+            return image.Adapt<ProductImageDto>();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            stopwatch.Stop();
+            _logger.LogWarning(
+                "Upload de imagem cancelado/timeout. ProductId={ProductId} FileName={FileName} InputBytes={InputBytes} ElapsedMs={ElapsedMs}",
+                command.ProductId, command.FileName, inputBytes, stopwatch.ElapsedMilliseconds);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            stopwatch.Stop();
+            _logger.LogError(ex,
+                "Falha no upload de imagem. ProductId={ProductId} FileName={FileName} InputBytes={InputBytes} ElapsedMs={ElapsedMs}",
+                command.ProductId, command.FileName, inputBytes, stopwatch.ElapsedMilliseconds);
+            throw;
+        }
     }
 }

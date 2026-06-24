@@ -81,6 +81,50 @@ public sealed class ProductImagesEndpointsTests : IntegrationTestBase
         }
     }
 
+    // PNG de ruído (não comprime) para gerar um arquivo grande de tamanho controlado.
+    private static byte[] CreateLargePng(int width, int height)
+    {
+        var rng = new Random(12345);
+        using var image = new Image<Rgba32>(width, height);
+        image.ProcessPixelRows(accessor =>
+        {
+            for (var y = 0; y < accessor.Height; y++)
+            {
+                var row = accessor.GetRowSpan(y);
+                for (var x = 0; x < row.Length; x++)
+                    row[x] = new Rgba32((byte)rng.Next(256), (byte)rng.Next(256), (byte)rng.Next(256), 255);
+            }
+        });
+        using var ms = new MemoryStream();
+        image.Save(ms, new PngEncoder());
+        return ms.ToArray();
+    }
+
+    // Regressão do bug "timeout/erro no upload": imagem acima do antigo limite de
+    // 5 MB (e abaixo do novo de 15 MB) deve ser aceita e processada normalmente.
+    [Fact]
+    public async Task UploadImage_AboveOldFiveMbLimit_Succeeds()
+    {
+        var bytes = CreateLargePng(1600, 1350);
+        bytes.Length.Should().BeGreaterThan(5 * 1024 * 1024,
+            because: "o caso precisa exceder o antigo limite de 5 MB");
+        bytes.Length.Should().BeLessThan(15 * 1024 * 1024,
+            because: "deve caber no novo limite de 15 MB");
+
+        var categoryId = await CreateCategoryAsAdminAsync();
+        var productId = await CreateProductAsAdminAsync(categoryId);
+
+        AsAdmin();
+        var response = await Client.PostAsync(
+            $"/api/products/{productId}/images",
+            ImageContent(fileName: "grande.png", bytes: bytes));
+
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.Created, because: body);
+        var dto = await response.Content.ReadFromJsonAsync<ProductImageDto>(JsonOptions);
+        dto!.ContentType.Should().Be("image/webp");
+    }
+
     [Fact]
     public async Task UploadImage_InvalidContentType_Returns400()
     {
