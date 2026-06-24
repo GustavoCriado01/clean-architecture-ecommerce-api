@@ -19,6 +19,20 @@ namespace Store.Application.Admin.Commands;
 public sealed record AdminLoginCommand(string Email, string Password)
     : ICommand<AuthenticatedAdminDto>;
 
+/// <summary>
+/// Lançada quando a senha CONFERE mas a conta administrativa está inativa.
+/// A API traduz em 403 com mensagem específica — distinta do 401 genérico de
+/// credenciais inválidas. Só é revelada APÓS a verificação bem-sucedida da
+/// senha; quem chega aqui já provou conhecer a credencial, então não há
+/// enumeração de contas. Resolve o "não consigo logar / login falha" silencioso
+/// de um usuário recém-criado que está (ou foi deixado) inativo.
+/// </summary>
+public sealed class InactiveAdminAccountException : Exception
+{
+    public InactiveAdminAccountException()
+        : base("Sua conta administrativa está inativa. Solicite a um administrador que a reative.") { }
+}
+
 internal sealed class AdminLoginCommandValidator : AbstractValidator<AdminLoginCommand>
 {
     public AdminLoginCommandValidator()
@@ -84,8 +98,9 @@ internal sealed class AdminLoginCommandHandler
             throw new InvalidCredentialsException();
         }
 
-        // Conta sem senha ou inativa: resposta uniforme (não vazamos o estado).
-        if (!admin.HasPassword || !admin.IsActive)
+        // Conta sem senha definida: não há o que verificar — resposta genérica
+        // (anti-timing). Não revelamos o estado a quem não tem a credencial.
+        if (!admin.HasPassword)
         {
             _hasher.VerifyDummy(command.Password);
             await _access.LogAsync(AdminAccessEvent.LoginBlockedInactive, command.Email, admin.Id,
@@ -94,6 +109,8 @@ internal sealed class AdminLoginCommandHandler
         }
 
         // Senha incorreta: conta a falha (pode disparar lockout) e persiste.
+        // Vale também para contas INATIVAS — quem não acerta a senha recebe o 401
+        // genérico, sem conseguir distinguir "inativa" de "senha errada".
         if (!_hasher.Verify(command.Password, admin.PasswordHash!))
         {
             var lockedNow = admin.RegisterFailedLogin(
@@ -106,6 +123,16 @@ internal sealed class AdminLoginCommandHandler
                 command.Email, admin.Id, lockedNow ? "locked_out" : "invalid_credentials",
                 cancellationToken);
             throw new InvalidCredentialsException();
+        }
+
+        // Senha CORRETA porém conta inativa: agora podemos informar o motivo real.
+        // Quem chegou aqui provou conhecer a senha (sem enumeração), então damos
+        // uma mensagem específica para o admin diagnosticar e reativar a conta.
+        if (!admin.IsActive)
+        {
+            await _access.LogAsync(AdminAccessEvent.LoginBlockedInactive, command.Email, admin.Id,
+                "inactive", cancellationToken);
+            throw new InactiveAdminAccountException();
         }
 
         admin.RegisterLogin(now);

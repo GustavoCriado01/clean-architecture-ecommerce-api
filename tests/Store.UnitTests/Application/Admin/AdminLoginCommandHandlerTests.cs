@@ -42,17 +42,33 @@ public sealed class AdminLoginCommandHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task InactiveAccount_Throws_AndLogsBlockedInactive()
+    public async Task InactiveAccount_WithCorrectPassword_ThrowsInactive_AndLogsBlockedInactive()
     {
+        // Senha CORRETA + conta inativa => mensagem específica (403 na API), para
+        // o admin conseguir diagnosticar que basta reativar a conta.
         var admin = ActiveAdmin();
         admin.Deactivate();
         _host.AdminUsers.GetByEmailAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(admin);
 
         await FluentActions
             .Awaiting(() => Handler().HandleAsync(new AdminLoginCommand("admin@example.com", Password), default))
-            .Should().ThrowAsync<InvalidCredentialsException>();
+            .Should().ThrowAsync<InactiveAdminAccountException>();
 
         _host.AdminAccessLogs.Received().Add(Arg.Is<AdminAccessLog>(l => l.Event == AdminAccessEvent.LoginBlockedInactive));
+    }
+
+    [Fact]
+    public async Task InactiveAccount_WithWrongPassword_ThrowsGeneric_NoEnumeration()
+    {
+        // Senha ERRADA + conta inativa => 401 genérico, indistinguível de senha
+        // errada numa conta ativa (preserva proteção contra enumeração).
+        var admin = ActiveAdmin();
+        admin.Deactivate();
+        _host.AdminUsers.GetByEmailAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(admin);
+
+        await FluentActions
+            .Awaiting(() => Handler().HandleAsync(new AdminLoginCommand("admin@example.com", "wrong"), default))
+            .Should().ThrowAsync<InvalidCredentialsException>();
     }
 
     [Fact]

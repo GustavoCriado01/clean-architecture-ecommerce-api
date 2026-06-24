@@ -27,13 +27,28 @@ public sealed class AdminAuthEndpointsTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task Login_InactiveAdmin_Returns401()
+    public async Task Login_InactiveAdmin_WithCorrectPassword_Returns403_AccountInactive()
     {
         var (_, email) = await AdminSeeder.SeedAsync(Factory, AdminRole.Support, active: false);
 
         var response = await Client.PostAsJsonAsync(
             "/api/admin/auth/login", new { Email = email, Password = "Secret123!" });
 
+        // Senha correta + conta inativa => 403 com motivo claro (não 401 genérico).
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var problem = await response.Content.ReadFromJsonAsync<InactiveProblem>(JsonOptions);
+        problem!.Code.Should().Be("account_inactive");
+    }
+
+    [Fact]
+    public async Task Login_InactiveAdmin_WithWrongPassword_Returns401()
+    {
+        var (_, email) = await AdminSeeder.SeedAsync(Factory, AdminRole.Support, active: false);
+
+        var response = await Client.PostAsJsonAsync(
+            "/api/admin/auth/login", new { Email = email, Password = "wrong-password" });
+
+        // Senha errada não revela que a conta existe/está inativa (anti-enumeração).
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
@@ -143,4 +158,5 @@ public sealed class AdminAuthEndpointsTests : IntegrationTestBase
 
     private sealed record AdminSession(string Token, string Role, string RoleLabel, bool MustChangePassword);
     private sealed record AdminMe(string Email, string Role, string RoleLabel, bool MustChangePassword);
+    private sealed record InactiveProblem(string Title, string Detail, string Code);
 }

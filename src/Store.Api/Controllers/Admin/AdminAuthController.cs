@@ -49,6 +49,19 @@ public sealed class AdminAuthController : ControllerBase
                 title: "Credenciais inválidas.",
                 statusCode: StatusCodes.Status401Unauthorized);
         }
+        catch (InactiveAdminAccountException ex)
+        {
+            // Senha correta, conta inativa: 403 com motivo claro (não é 401
+            // genérico). Permite ao operador entender que basta reativar a conta.
+            var problem = new ProblemDetails
+            {
+                Title = "Conta inativa.",
+                Detail = ex.Message,
+                Status = StatusCodes.Status403Forbidden,
+            };
+            problem.Extensions["code"] = "account_inactive";
+            return new ObjectResult(problem) { StatusCode = StatusCodes.Status403Forbidden };
+        }
     }
 
     [HttpGet("me")]
