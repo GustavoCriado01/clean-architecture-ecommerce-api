@@ -1210,3 +1210,18 @@ Atualize o arquivo 99-PROGRESSO.md com:
 10. Decisões técnicas tomadas
 11. Próximos passos
 ```
+
+---
+
+## Sprint Correções + Auditoria (2026-06-25)
+
+Branch `fix/correcoes-auditoria`. Detalhes completos em `docs/RELATORIO-CORRECOES-AUDITORIA.md`.
+
+- **#3 Login admin inativo:** estado "inativo" revelado só após senha correta → 403 `account_inactive` (sem enumeração). `d52d287`.
+- **#1 Upload timeout:** limite 5→15 MB (base/Dev/Prod), storage timeout 15→60s, logs estruturados. `7a82cc1`.
+- **#5 Emissão de NF:** exige NF válida (não cancelada) antes de `InvoiceIssued` → 409. `3ce4f43`.
+- **#2 Busca de pedido:** `GET /api/orders/lookup` (número/nome/email) para autocomplete. `5957784`.
+- **#6 Produtos:** regras obrigatórias auditadas/cobertas; +4 testes (SKU editável/restore). `9a426cb`.
+- **#4 MFA/2FA TOTP:** feature nova (RFC 6238) — setup/confirm/disable + desafio no login + backup codes + mensagens específicas. Migração `AddAdminTwoFactor`. `deb648a`.
+- Testes: 821 unit + 313 integração verdes.
+- **Atenção produção:** cifrar `TwoFactorSecret`; app não auto-migra (rodar `dotnet ef database update` no deploy).
