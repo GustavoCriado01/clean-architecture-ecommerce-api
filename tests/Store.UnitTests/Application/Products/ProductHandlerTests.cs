@@ -112,6 +112,70 @@ public sealed class ProductHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task UpdateProduct_ChangeSkuToExisting_ThrowsValidation()
+    {
+        // SKU é único: editar para um SKU já usado por OUTRO produto é bloqueado.
+        var product = TestFactories.SampleProduct();
+        _host.Products.GetByIdAsync(product.Id, Arg.Any<CancellationToken>()).Returns(product);
+        _host.Products.ExistsBySkuAsync("SKU-DUP", Arg.Any<CancellationToken>()).Returns(true);
+
+        var handler = _host.CommandHandler<UpdateProductCommand>();
+        var cmd = new UpdateProductCommand(product.Id, product.Name, "desc", "SKU-DUP", 20m, "BRL", null, product.CategoryId);
+
+        await FluentActions.Awaiting(() => handler.HandleAsync(cmd, default))
+            .Should().ThrowAsync<ValidationException>().WithMessage("*SKU-DUP*");
+        await _host.UnitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task UpdateProduct_KeepingSameSku_DoesNotCheckUniqueness_Succeeds()
+    {
+        // Manter o próprio SKU é no-op: não consulta unicidade nem falha.
+        var product = TestFactories.SampleProduct();
+        _host.Products.GetByIdAsync(product.Id, Arg.Any<CancellationToken>()).Returns(product);
+
+        var handler = _host.CommandHandler<UpdateProductCommand>();
+        var cmd = new UpdateProductCommand(product.Id, "Nome Atualizado", "desc", product.Sku.Value, 30m, "BRL", null, product.CategoryId);
+
+        await handler.HandleAsync(cmd, default);
+
+        product.Name.Should().Be("Nome Atualizado");
+        await _host.Products.DidNotReceive().ExistsBySkuAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _host.UnitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RestoreProduct_SkuInUseByAnother_Throws()
+    {
+        var product = TestFactories.SampleProduct();
+        product.SoftDelete(Guid.NewGuid(), "motivo", ApplicationTestHost.FixedUtcNow.AddDays(-1));
+        _host.Products.GetByIdAsync(product.Id, Arg.Any<CancellationToken>()).Returns(product);
+        _host.Products.ExistsBySkuAsync(product.Sku.Value, Arg.Any<CancellationToken>()).Returns(true);
+
+        var handler = _host.CommandHandler<RestoreProductCommand>();
+
+        await FluentActions.Awaiting(() => handler.HandleAsync(new RestoreProductCommand(product.Id), default))
+            .Should().ThrowAsync<BusinessRuleException>().WithMessage("*já está em uso*");
+        product.IsDeleted.Should().BeTrue();
+        await _host.UnitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RestoreProduct_HappyPath_RestoresAndSaves()
+    {
+        var product = TestFactories.SampleProduct();
+        product.SoftDelete(Guid.NewGuid(), "motivo", ApplicationTestHost.FixedUtcNow.AddDays(-1));
+        _host.Products.GetByIdAsync(product.Id, Arg.Any<CancellationToken>()).Returns(product);
+        _host.Products.ExistsBySkuAsync(product.Sku.Value, Arg.Any<CancellationToken>()).Returns(false);
+
+        var handler = _host.CommandHandler<RestoreProductCommand>();
+        await handler.HandleAsync(new RestoreProductCommand(product.Id), default);
+
+        product.IsDeleted.Should().BeFalse();
+        await _host.UnitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task UpdateStock_Increase_CallsRepoAndSaves()
     {
         var product = TestFactories.SampleProduct(stock: 5);
