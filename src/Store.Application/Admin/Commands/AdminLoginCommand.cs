@@ -135,6 +135,12 @@ internal sealed class AdminLoginCommandHandler
             throw new InactiveAdminAccountException();
         }
 
+        // 2FA ativo: a senha está correta, mas o login só conclui após o segundo
+        // fator. NÃO registramos o login ainda — a API emite um desafio e a
+        // conclusão acontece em VerifyAdminTwoFactorCommand.
+        if (admin.TwoFactorEnabled)
+            return AuthenticatedAdminDto.From(admin);
+
         admin.RegisterLogin(now);
         _admins.Update(admin);
         await _unitOfWork.SaveChangesAsync(cancellationToken);

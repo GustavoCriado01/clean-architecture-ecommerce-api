@@ -41,6 +41,13 @@ public sealed class AdminAuthController : ControllerBase
         try
         {
             var admin = await handler.HandleAsync(command, cancellationToken);
+            // 2FA ativo: senha correta, mas o login só conclui após o segundo
+            // fator. Devolve um desafio curto em vez da sessão definitiva.
+            if (admin.TwoFactorEnabled)
+            {
+                var (challenge, expiresAt) = _tokens.GenerateTwoFactorChallenge(admin.Id, admin.Email);
+                return Ok(new AdminTwoFactorChallengeResponse(true, challenge, expiresAt));
+            }
             return Ok(BuildSession(admin));
         }
         catch (InvalidCredentialsException)
@@ -93,6 +100,101 @@ public sealed class AdminAuthController : ControllerBase
         return Ok(BuildSession(admin));
     }
 
+    /// <summary>
+    /// Segunda etapa do login quando o admin tem 2FA: troca o desafio + código por
+    /// uma sessão definitiva. Mensagens específicas em vez de "Erro de validação".
+    /// </summary>
+    [HttpPost("2fa")]
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitingOptions.AdminLoginPolicy)]
+    public async Task<ActionResult<AdminAuthSessionResponse>> VerifyTwoFactor(
+        [FromBody] AdminTwoFactorVerifyRequest request,
+        [FromServices] ICommandHandler<VerifyAdminTwoFactorCommand, AuthenticatedAdminDto> handler,
+        CancellationToken cancellationToken)
+    {
+        var adminId = _tokens.ValidateTwoFactorChallenge(request.ChallengeToken ?? string.Empty);
+        if (adminId is null)
+            return Problem(
+                title: "Desafio 2FA inválido ou expirado. Faça login novamente.",
+                statusCode: StatusCodes.Status401Unauthorized);
+
+        try
+        {
+            var admin = await handler.HandleAsync(
+                new VerifyAdminTwoFactorCommand(adminId.Value, request.Code ?? string.Empty), cancellationToken);
+            return Ok(BuildSession(admin));
+        }
+        catch (InvalidTwoFactorCodeException ex)
+        {
+            return TwoFactorCodeProblem(ex, StatusCodes.Status401Unauthorized);
+        }
+        catch (InvalidCredentialsException)
+        {
+            return Problem(title: "Credenciais inválidas.", statusCode: StatusCodes.Status401Unauthorized);
+        }
+    }
+
+    /// <summary>Inicia a configuração do 2FA: gera o segredo e a URI do QR Code.</summary>
+    [HttpPost("2fa/setup")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<TwoFactorSetupDto>> SetupTwoFactor(
+        [FromServices] ICommandHandler<StartTwoFactorSetupCommand, TwoFactorSetupDto> handler,
+        CancellationToken cancellationToken)
+    {
+        var dto = await handler.HandleAsync(new StartTwoFactorSetupCommand(), cancellationToken);
+        return Ok(dto);
+    }
+
+    /// <summary>Confirma e ativa o 2FA; devolve os códigos de backup (uma vez).</summary>
+    [HttpPost("2fa/confirm")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<TwoFactorConfirmedDto>> ConfirmTwoFactor(
+        [FromBody] AdminTwoFactorCodeRequest request,
+        [FromServices] ICommandHandler<ConfirmTwoFactorSetupCommand, TwoFactorConfirmedDto> handler,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var dto = await handler.HandleAsync(new ConfirmTwoFactorSetupCommand(request.Code ?? string.Empty), cancellationToken);
+            return Ok(dto);
+        }
+        catch (InvalidTwoFactorCodeException ex)
+        {
+            return TwoFactorCodeProblem(ex, StatusCodes.Status400BadRequest);
+        }
+    }
+
+    /// <summary>Desativa o 2FA do admin autenticado após validar um código.</summary>
+    [HttpPost("2fa/disable")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> DisableTwoFactor(
+        [FromBody] AdminTwoFactorCodeRequest request,
+        [FromServices] ICommandHandler<DisableTwoFactorCommand> handler,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await handler.HandleAsync(new DisableTwoFactorCommand(request.Code ?? string.Empty), cancellationToken);
+            return NoContent();
+        }
+        catch (InvalidTwoFactorCodeException ex)
+        {
+            return TwoFactorCodeProblem(ex, StatusCodes.Status400BadRequest);
+        }
+    }
+
+    private ObjectResult TwoFactorCodeProblem(InvalidTwoFactorCodeException ex, int statusCode)
+    {
+        var problem = new ProblemDetails
+        {
+            Title = "Código de verificação inválido.",
+            Detail = ex.Message,
+            Status = statusCode,
+        };
+        problem.Extensions["code"] = "invalid_2fa_code";
+        return new ObjectResult(problem) { StatusCode = statusCode };
+    }
+
     private AdminAuthSessionResponse BuildSession(AuthenticatedAdminDto admin)
     {
         var roles = new[] { "Admin", admin.Role.ToString() };
@@ -117,3 +219,12 @@ public sealed record AdminAuthSessionResponse(
     string Role,
     string RoleLabel,
     bool MustChangePassword);
+
+/// <summary>Resposta do login quando o admin tem 2FA: pede o segundo fator.</summary>
+public sealed record AdminTwoFactorChallengeResponse(
+    bool TwoFactorRequired,
+    string ChallengeToken,
+    DateTime ExpiresAt);
+
+public sealed record AdminTwoFactorVerifyRequest(string? ChallengeToken, string? Code);
+public sealed record AdminTwoFactorCodeRequest(string? Code);

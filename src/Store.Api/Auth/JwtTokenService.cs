@@ -63,4 +63,65 @@ public sealed class JwtTokenService
 
         return (new JwtSecurityTokenHandler().WriteToken(token), expires);
     }
+
+    /// <summary>
+    /// Emite um token de DESAFIO 2FA (curto, 5 min) após a senha correta quando o
+    /// admin tem 2FA ativo. Sem role "Admin": só serve para completar o login.
+    /// </summary>
+    public (string Token, DateTime ExpiresAt) GenerateTwoFactorChallenge(Guid adminId, string email)
+    {
+        var now = _clock.UtcNow;
+        var expires = now.AddMinutes(5);
+
+        var claims = new List<Claim>
+        {
+            new(JwtRegisteredClaimNames.Sub, adminId.ToString()),
+            new(ClaimTypes.NameIdentifier, adminId.ToString()),
+            new(ClaimTypes.Email, email),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            new(TwoFactorChallengeClaim.Type, TwoFactorChallengeClaim.PendingValue),
+        };
+
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_settings.Key));
+        var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
+        var token = new JwtSecurityToken(_settings.Issuer, _settings.Audience, claims, now, expires, creds);
+
+        return (new JwtSecurityTokenHandler().WriteToken(token), expires);
+    }
+
+    /// <summary>
+    /// Valida um token de desafio 2FA (assinatura, emissor, audiência, validade e
+    /// claim <c>twofa=pending</c>) e devolve o id do admin. Null se inválido.
+    /// </summary>
+    public Guid? ValidateTwoFactorChallenge(string token)
+    {
+        if (string.IsNullOrWhiteSpace(token)) return null;
+
+        var parameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = _settings.Issuer,
+            ValidateAudience = true,
+            ValidAudience = _settings.Audience,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_settings.Key)),
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromSeconds(30),
+        };
+
+        try
+        {
+            var principal = new JwtSecurityTokenHandler().ValidateToken(token, parameters, out _);
+            if (principal.FindFirst(TwoFactorChallengeClaim.Type)?.Value != TwoFactorChallengeClaim.PendingValue)
+                return null;
+
+            var sub = principal.FindFirst(JwtRegisteredClaimNames.Sub)?.Value
+                   ?? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            return Guid.TryParse(sub, out var id) ? id : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 }

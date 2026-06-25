@@ -73,6 +73,32 @@ namespace Store.Infrastructure.Persistence.Migrations
                     b.ToTable("AdminAccessLogs", (string)null);
                 });
 
+            modelBuilder.Entity("Store.Domain.Admin.AdminTwoFactorBackupCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AdminUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("UsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AdminUserId");
+
+                    b.ToTable("AdminTwoFactorBackupCodes", (string)null);
+                });
+
             modelBuilder.Entity("Store.Domain.Admin.AdminUser", b =>
                 {
                     b.Property<Guid>("Id")
@@ -119,6 +145,15 @@ namespace Store.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
+
+                    b.Property<bool>("TwoFactorEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("TwoFactorSecret")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.HasKey("Id");
 
@@ -1956,6 +1991,15 @@ namespace Store.Infrastructure.Persistence.Migrations
                     b.ToTable("Shipments", (string)null);
                 });
 
+            modelBuilder.Entity("Store.Domain.Admin.AdminTwoFactorBackupCode", b =>
+                {
+                    b.HasOne("Store.Domain.Admin.AdminUser", null)
+                        .WithMany("BackupCodes")
+                        .HasForeignKey("AdminUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Store.Domain.Carts.Cart", b =>
                 {
                     b.OwnsMany("Store.Domain.Carts.CartItem", "Items", b1 =>
@@ -3115,6 +3159,11 @@ namespace Store.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Store.Domain.Admin.AdminUser", b =>
+                {
+                    b.Navigation("BackupCodes");
                 });
 
             modelBuilder.Entity("Store.Domain.Finance.FinancialReconciliationRun", b =>

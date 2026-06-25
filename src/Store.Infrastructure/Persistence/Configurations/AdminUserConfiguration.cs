@@ -41,6 +41,17 @@ internal sealed class AdminUserConfiguration : IEntityTypeConfiguration<AdminUse
         builder.Property(a => a.FirstFailedLoginAt);
         builder.Property(a => a.LockoutUntil);
 
+        // ---- 2FA / TOTP -----------------------------------------------------
+        builder.Property(a => a.TwoFactorEnabled).IsRequired().HasDefaultValue(false);
+        builder.Property(a => a.TwoFactorSecret).HasMaxLength(64);
+
+        builder.HasMany(a => a.BackupCodes)
+            .WithOne()
+            .HasForeignKey(c => c.AdminUserId)
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.Metadata.FindNavigation(nameof(AdminUser.BackupCodes))!
+            .SetPropertyAccessMode(PropertyAccessMode.Field);
+
         builder.Ignore(a => a.HasPassword);
         builder.Ignore(a => a.DomainEvents);
     }

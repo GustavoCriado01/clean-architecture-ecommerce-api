@@ -48,6 +48,8 @@ public enum AdminAuditAction
     AdminUserActivated = 53,
     AdminUserDeactivated = 54,
     AdminUserPasswordReset = 55,
+    AdminTwoFactorEnabled = 56,
+    AdminTwoFactorDisabled = 57,
 
     VisualIdentityUpdated = 60,
     EmailTemplateUpdated = 61,

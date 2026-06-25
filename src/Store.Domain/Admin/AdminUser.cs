@@ -45,6 +45,15 @@ public sealed class AdminUser : AggregateRoot
 
     public bool HasPassword => !string.IsNullOrEmpty(PasswordHash);
 
+    // ---- Verificação em duas etapas (2FA / TOTP) ----------------------------
+    // O segredo é definido na configuração e fica PENDENTE até a confirmação com
+    // um código válido (EnableTwoFactor). Códigos de backup ficam hasheados.
+    public bool TwoFactorEnabled { get; private set; }
+    public string? TwoFactorSecret { get; private set; }
+
+    private readonly List<AdminTwoFactorBackupCode> _backupCodes = new();
+    public IReadOnlyCollection<AdminTwoFactorBackupCode> BackupCodes => _backupCodes.AsReadOnly();
+
     private AdminUser() { }
 
     public AdminUser(string name, Email email, AdminRole role, DateTime? now = null)
@@ -124,6 +133,50 @@ public sealed class AdminUser : AggregateRoot
     {
         PasswordHash = RequireHash(hash);
         MustChangePassword = false;
+    }
+
+    // ---- 2FA --------------------------------------------------------------
+
+    /// <summary>
+    /// Inicia a configuração do 2FA guardando o segredo TOTP (Base32) como
+    /// PENDENTE. Só passa a valer após <see cref="EnableTwoFactor"/> confirmar
+    /// com um código gerado pelo app autenticador.
+    /// </summary>
+    public void StartTwoFactorSetup(string secret)
+    {
+        if (TwoFactorEnabled)
+            throw new DomainException("A verificação em duas etapas já está ativa. Desative-a antes de configurar novamente.");
+        if (string.IsNullOrWhiteSpace(secret))
+            throw new DomainException("Segredo 2FA é obrigatório.");
+        TwoFactorSecret = secret;
+    }
+
+    /// <summary>
+    /// Ativa o 2FA após a confirmação do código e substitui os códigos de backup.
+    /// </summary>
+    public void EnableTwoFactor(IEnumerable<AdminTwoFactorBackupCode> backupCodes)
+    {
+        if (string.IsNullOrWhiteSpace(TwoFactorSecret))
+            throw new DomainException("Inicie a configuração do 2FA antes de ativá-lo.");
+        TwoFactorEnabled = true;
+        _backupCodes.Clear();
+        _backupCodes.AddRange(backupCodes);
+    }
+
+    /// <summary>Desativa o 2FA e descarta segredo e códigos de backup.</summary>
+    public void DisableTwoFactor()
+    {
+        TwoFactorEnabled = false;
+        TwoFactorSecret = null;
+        _backupCodes.Clear();
+    }
+
+    /// <summary>Marca um código de backup (já validado pela Application) como usado.</summary>
+    public void ConsumeBackupCode(AdminTwoFactorBackupCode code, DateTime now)
+    {
+        if (!_backupCodes.Contains(code))
+            throw new DomainException("Código de backup não pertence a este administrador.");
+        code.MarkUsed(now);
     }
 
     private void SetName(string name)

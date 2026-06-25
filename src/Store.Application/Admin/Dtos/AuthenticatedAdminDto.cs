@@ -14,7 +14,8 @@ public sealed record AuthenticatedAdminDto(
     string Email,
     AdminRole Role,
     string RoleLabel,
-    bool MustChangePassword)
+    bool MustChangePassword,
+    bool TwoFactorEnabled)
 {
     public static AuthenticatedAdminDto From(AdminUser admin) => new(
         admin.Id,
@@ -22,5 +23,6 @@ public sealed record AuthenticatedAdminDto(
         admin.Email.Value,
         admin.Role,
         AdminRoleInfo.Label(admin.Role),
-        admin.MustChangePassword);
+        admin.MustChangePassword,
+        admin.TwoFactorEnabled);
 }

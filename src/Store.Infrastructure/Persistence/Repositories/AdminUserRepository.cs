@@ -15,7 +15,9 @@ internal sealed class AdminUserRepository : IAdminUserRepository
     }
 
     public Task<AdminUser?> GetByIdAsync(Guid id, CancellationToken cancellationToken) =>
-        _db.AdminUsers.FirstOrDefaultAsync(a => a.Id == id, cancellationToken);
+        _db.AdminUsers
+            .Include(a => a.BackupCodes) // necessário p/ validar códigos de backup do 2FA
+            .FirstOrDefaultAsync(a => a.Id == id, cancellationToken);
 
     public Task<AdminUser?> GetByEmailAsync(string email, CancellationToken cancellationToken)
     {

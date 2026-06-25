@@ -150,6 +150,7 @@ public static class DependencyInjection
 
         services.AddSingleton<IDateTimeProvider, DateTimeProvider>();
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
+        services.AddSingleton<ITotpService, TotpService>();
 
         services.AddHttpClient<IZipCodeService, ViaCepZipCodeService>((sp, client) =>
         {

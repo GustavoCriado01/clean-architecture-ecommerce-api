@@ -151,4 +151,65 @@ public sealed class AdminUserTests
         admin.ChangeEmail(new Email("novo@store.com"));
         admin.Email.Value.Should().Be("novo@store.com");
     }
+
+    // ---- 2FA --------------------------------------------------------------
+
+    [Fact]
+    public void StartTwoFactorSetup_StoresPendingSecret_WithoutEnabling()
+    {
+        var admin = New();
+        admin.StartTwoFactorSetup("SECRET123");
+        admin.TwoFactorSecret.Should().Be("SECRET123");
+        admin.TwoFactorEnabled.Should().BeFalse();
+    }
+
+    [Fact]
+    public void StartTwoFactorSetup_WhenAlreadyEnabled_Throws()
+    {
+        var admin = New();
+        admin.StartTwoFactorSetup("SECRET123");
+        admin.EnableTwoFactor(new[] { new AdminTwoFactorBackupCode(admin.Id, "h", DateTime.UtcNow) });
+
+        var act = () => admin.StartTwoFactorSetup("OUTRO");
+        act.Should().Throw<DomainException>();
+    }
+
+    [Fact]
+    public void EnableTwoFactor_WithoutSecret_Throws()
+    {
+        var admin = New();
+        var act = () => admin.EnableTwoFactor(Array.Empty<AdminTwoFactorBackupCode>());
+        act.Should().Throw<DomainException>();
+    }
+
+    [Fact]
+    public void Enable_Then_Disable_ClearsSecretAndCodes()
+    {
+        var admin = New();
+        admin.StartTwoFactorSetup("SECRET123");
+        admin.EnableTwoFactor(new[] { new AdminTwoFactorBackupCode(admin.Id, "h", DateTime.UtcNow) });
+        admin.TwoFactorEnabled.Should().BeTrue();
+        admin.BackupCodes.Should().HaveCount(1);
+
+        admin.DisableTwoFactor();
+        admin.TwoFactorEnabled.Should().BeFalse();
+        admin.TwoFactorSecret.Should().BeNull();
+        admin.BackupCodes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ConsumeBackupCode_MarksUsed_AndRejectsReuse()
+    {
+        var admin = New();
+        var now = DateTime.UtcNow;
+        var code = new AdminTwoFactorBackupCode(admin.Id, "h", now);
+        admin.StartTwoFactorSetup("SECRET123");
+        admin.EnableTwoFactor(new[] { code });
+
+        admin.ConsumeBackupCode(code, now);
+        code.IsUsed.Should().BeTrue();
+
+        var act = () => admin.ConsumeBackupCode(code, now);
+        act.Should().Throw<DomainException>();
+    }
 }
