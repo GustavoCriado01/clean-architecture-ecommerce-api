@@ -48,15 +48,16 @@ public sealed class AdminUserHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task AdminLogin_InactiveAdmin_Throws()
+    public async Task AdminLogin_InactiveAdmin_WithCorrectPassword_ThrowsInactive()
     {
+        // Senha correta + conta inativa => mensagem específica (403 na API).
         var admin = Admin(active: false);
         _host.AdminUsers.GetByEmailAsync("admin@store.com", Arg.Any<CancellationToken>()).Returns(admin);
 
         var act = () => _host.CommandHandler<AdminLoginCommand, AuthenticatedAdminDto>()
             .HandleAsync(new AdminLoginCommand("admin@store.com", "Secret123!"), default);
 
-        await act.Should().ThrowAsync<InvalidCredentialsException>();
+        await act.Should().ThrowAsync<InactiveAdminAccountException>();
     }
 
     [Fact]

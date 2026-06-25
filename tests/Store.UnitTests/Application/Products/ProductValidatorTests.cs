@@ -176,8 +176,8 @@ public sealed class ProductValidatorTests : IDisposable
     public async Task AddProductImage_RejectsOversizedFile()
     {
         var validator = _host.Validator<AddProductImageCommand>();
-        // StorageUploadOptions default = 5 MB; 6 MB deve falhar.
-        var big = new MemoryStream(new byte[6 * 1024 * 1024]);
+        // StorageUploadOptions default = 15 MB; 16 MB deve falhar.
+        var big = new MemoryStream(new byte[16 * 1024 * 1024]);
         var cmd = new AddProductImageCommand(Guid.NewGuid(), big, "foto.jpg", "image/png");
 
         var result = await validator.TestValidateAsync(cmd);
