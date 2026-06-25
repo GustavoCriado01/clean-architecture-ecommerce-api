@@ -13,6 +13,13 @@ public interface IOrderInvoiceRepository
     /// <summary>Indica se o pedido já possui nota fiscal ativa (não excluída).</summary>
     Task<bool> ExistsForOrderAsync(Guid orderId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Indica se o pedido possui ao menos uma nota fiscal VÁLIDA — ativa
+    /// (não excluída) e NÃO cancelada. Usado para permitir a transição para
+    /// "Nota Fiscal Emitida" apenas quando há nota fiscal de fato.
+    /// </summary>
+    Task<bool> HasValidInvoiceAsync(Guid orderId, CancellationToken cancellationToken);
+
     Task<PagedResult<OrderInvoiceListItem>> SearchAsync(
         InvoiceFilters filters,
         PaginationRequest pagination,

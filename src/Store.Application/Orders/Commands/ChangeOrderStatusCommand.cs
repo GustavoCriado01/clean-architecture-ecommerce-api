@@ -25,6 +25,7 @@ internal sealed class ChangeOrderStatusCommandHandler : ICommandHandler<ChangeOr
 {
     private readonly IOrderRepository _orders;
     private readonly IPaymentRepository _payments;
+    private readonly IOrderInvoiceRepository _invoices;
     private readonly IOrderCancellationService _cancellationService;
     private readonly IAdminAuditLogger _audit;
     private readonly IUnitOfWork _unitOfWork;
@@ -33,6 +34,7 @@ internal sealed class ChangeOrderStatusCommandHandler : ICommandHandler<ChangeOr
     public ChangeOrderStatusCommandHandler(
         IOrderRepository orders,
         IPaymentRepository payments,
+        IOrderInvoiceRepository invoices,
         IOrderCancellationService cancellationService,
         IAdminAuditLogger audit,
         IUnitOfWork unitOfWork,
@@ -40,6 +42,7 @@ internal sealed class ChangeOrderStatusCommandHandler : ICommandHandler<ChangeOr
     {
         _orders = orders;
         _payments = payments;
+        _invoices = invoices;
         _cancellationService = cancellationService;
         _audit = audit;
         _unitOfWork = unitOfWork;
@@ -97,6 +100,17 @@ internal sealed class ChangeOrderStatusCommandHandler : ICommandHandler<ChangeOr
             var payment = await _payments.GetByOrderIdAsync(command.OrderId, cancellationToken);
             if (payment is null || payment.Status != PaymentStatus.Approved)
                 throw new BusinessRuleException("Aprove o pagamento antes de alterar o status do pedido.");
+        }
+
+        // Cross-aggregate: "Nota Fiscal Emitida" só é válido quando existe, de
+        // fato, uma nota fiscal válida (ativa e não cancelada) associada ao
+        // pedido. Sem isto o admin marcava o pedido como emitido sem nota — QA.
+        if (command.NewStatus == OrderStatus.InvoiceIssued
+            && !await _invoices.HasValidInvoiceAsync(command.OrderId, cancellationToken))
+        {
+            throw new BusinessRuleException(
+                "Não é possível marcar o pedido como Nota Fiscal Emitida sem uma nota fiscal válida associada.",
+                "invoice_required_for_issuance");
         }
 
         switch (command.NewStatus)

@@ -330,6 +330,53 @@ public sealed class OrderHandlerTests : IDisposable
         await _host.UnitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
+    private Order AwaitingInvoiceOrderWithApprovedPayment(string number)
+    {
+        var customer = TestFactories.SampleCustomer();
+        customer.AddAddress(TestFactories.SampleAddress(), true);
+        var product = TestFactories.SampleProduct(stock: 10);
+        var order = Order.Create(number, customer, customer.Addresses.Single().Address,
+            new[] { (product, 1) }, new Money(5m), null, ApplicationTestHost.FixedUtcNow);
+        order.MarkAsAwaitingPayment();
+        order.MarkAsPaid();
+        order.StartPreparing();
+        order.MarkAsAwaitingInvoice();
+        var approvedPayment = new Store.Domain.Payments.Payment(order.Id, order.Total, "CreditCard", ApplicationTestHost.FixedUtcNow);
+        approvedPayment.Approve(ApplicationTestHost.FixedUtcNow);
+        _host.Orders.GetByIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(order);
+        _host.Payments.GetByOrderIdAsync(order.Id, Arg.Any<CancellationToken>()).Returns(approvedPayment);
+        return order;
+    }
+
+    [Fact]
+    public async Task ChangeOrderStatus_ToInvoiceIssued_WithoutValidInvoice_Throws()
+    {
+        var order = AwaitingInvoiceOrderWithApprovedPayment("ORD-NF-NEG");
+        _host.Invoices.HasValidInvoiceAsync(order.Id, Arg.Any<CancellationToken>()).Returns(false);
+
+        var handler = _host.CommandHandler<ChangeOrderStatusCommand>();
+        await FluentActions.Awaiting(() => handler.HandleAsync(
+                new ChangeOrderStatusCommand(order.Id, OrderStatus.InvoiceIssued), default))
+            .Should().ThrowAsync<BusinessRuleException>()
+            .WithMessage("*nota fiscal válida*");
+
+        order.Status.Should().Be(OrderStatus.AwaitingInvoice);
+        await _host.UnitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ChangeOrderStatus_ToInvoiceIssued_WithValidInvoice_Succeeds()
+    {
+        var order = AwaitingInvoiceOrderWithApprovedPayment("ORD-NF-OK");
+        _host.Invoices.HasValidInvoiceAsync(order.Id, Arg.Any<CancellationToken>()).Returns(true);
+
+        var handler = _host.CommandHandler<ChangeOrderStatusCommand>();
+        await handler.HandleAsync(new ChangeOrderStatusCommand(order.Id, OrderStatus.InvoiceIssued), default);
+
+        order.Status.Should().Be(OrderStatus.InvoiceIssued);
+        await _host.UnitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
     // ---- RefundOrderCommand (Phase 13) -----------------------------------
 
     [Fact]

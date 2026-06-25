@@ -23,6 +23,10 @@ internal sealed class OrderInvoiceRepository : IOrderInvoiceRepository
     public Task<bool> ExistsForOrderAsync(Guid orderId, CancellationToken cancellationToken) =>
         _db.OrderInvoices.AnyAsync(i => i.OrderId == orderId && !i.IsDeleted, cancellationToken);
 
+    public Task<bool> HasValidInvoiceAsync(Guid orderId, CancellationToken cancellationToken) =>
+        _db.OrderInvoices.AnyAsync(
+            i => i.OrderId == orderId && !i.IsDeleted && !i.IsCancelled, cancellationToken);
+
     public async Task<PagedResult<OrderInvoiceListItem>> SearchAsync(
         InvoiceFilters filters,
         PaginationRequest pagination,

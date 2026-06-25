@@ -157,6 +157,8 @@ public sealed class InvoicesEndpointsTests : IntegrationTestBase
             JsonContent.Create(new { NewStatus = OrderStatus.Preparing }))).EnsureSuccessStatusCode();
         (await Client.PatchAsync($"/api/orders/{orderId}/status",
             JsonContent.Create(new { NewStatus = OrderStatus.AwaitingInvoice }))).EnsureSuccessStatusCode();
+        // Emitir NF exige uma nota fiscal válida associada (regra de negócio).
+        (await Client.PostAsync("/api/invoices", InvoiceForm(orderId, "NF-TL", "K-TL"))).EnsureSuccessStatusCode();
         (await Client.PatchAsync($"/api/orders/{orderId}/status",
             JsonContent.Create(new { NewStatus = OrderStatus.InvoiceIssued }))).EnsureSuccessStatusCode();
 
@@ -164,5 +166,31 @@ public sealed class InvoicesEndpointsTests : IntegrationTestBase
         tracking!.Status.Should().Be(OrderStatus.InvoiceIssued);
         tracking.History.Should().Contain(h => h.NewStatus == OrderStatus.AwaitingInvoice);
         tracking.History.Should().Contain(h => h.NewStatus == OrderStatus.InvoiceIssued);
+    }
+
+    [Fact]
+    public async Task ChangeStatus_ToInvoiceIssued_WithoutInvoice_Returns409()
+    {
+        var (customerId, orderId) = await SeedOrderAsync();
+
+        AsCustomer(customerId);
+        var payResp = await Client.PostAsJsonAsync("/api/payments", new { OrderId = orderId, Method = "PIX" });
+        payResp.EnsureSuccessStatusCode();
+        var paymentId = await ReadIdAsync(payResp);
+
+        AsAdmin();
+        (await Client.PostAsync($"/api/payments/{paymentId}/simulate-approval", null)).EnsureSuccessStatusCode();
+        (await Client.PatchAsync($"/api/orders/{orderId}/status",
+            JsonContent.Create(new { NewStatus = OrderStatus.Preparing }))).EnsureSuccessStatusCode();
+        (await Client.PatchAsync($"/api/orders/{orderId}/status",
+            JsonContent.Create(new { NewStatus = OrderStatus.AwaitingInvoice }))).EnsureSuccessStatusCode();
+
+        // Sem nenhuma nota fiscal associada, emitir deve ser bloqueado.
+        var issued = await Client.PatchAsync($"/api/orders/{orderId}/status",
+            JsonContent.Create(new { NewStatus = OrderStatus.InvoiceIssued }));
+        issued.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        var tracking = await Client.GetFromJsonAsync<OrderTrackingDto>($"/api/orders/{orderId}/tracking", JsonOptions);
+        tracking!.Status.Should().Be(OrderStatus.AwaitingInvoice);
     }
 }
