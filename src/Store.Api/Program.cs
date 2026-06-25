@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -251,6 +252,18 @@ builder.Services.AddHangfire(config =>
 });
 
 var app = builder.Build();
+
+// DEV: aplica migrações pendentes no startup, para facilitar o ciclo local
+// (sem precisar rodar `dotnet ef database update` à mão). HML/PRD NÃO
+// auto-migram — a migração deve ser parte do pipeline de deploy (ponto de
+// melhoria futura; ver docs/RELATORIO-CORRECOES-AUDITORIA.md).
+if (app.Environment.IsDevelopment())
+{
+    using var migrationScope = app.Services.CreateScope();
+    migrationScope.ServiceProvider
+        .GetRequiredService<Store.Infrastructure.Persistence.StoreDbContext>()
+        .Database.Migrate();
+}
 
 if (forwardedHeadersEnabled)
 {

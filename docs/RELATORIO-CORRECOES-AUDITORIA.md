@@ -142,11 +142,12 @@ desativar; link "Segurança" no menu do usuário.
 **Testes:** integração ponta-a-ponta (setup→confirm→login→verify TOTP; código errado → 401;
 backup code de uso único; disable); domínio (invariantes 2FA); componente (tela de desafio).
 
-**Notas para produção:**
-- O segredo TOTP é guardado como texto na coluna `TwoFactorSecret` — em produção, cifrar
-  (ex.: Data Protection / KMS).
-- A app **não aplica migrações no startup**; aplicar `dotnet ef database update` no deploy
-  (foi aplicado no banco DEV nesta sprint).
+**Pontos de melhoria futura (produção):**
+- **Cifrar o segredo TOTP:** hoje `TwoFactorSecret` é guardado como texto. Em produção,
+  cifrar em repouso (ex.: ASP.NET Data Protection / KMS).
+- **Migração em HML/PRD:** o auto-migrate foi habilitado **apenas em Development**
+  (`Program.cs`, guardado por `IsDevelopment()`). Para HML/PRD, incluir
+  `dotnet ef database update` no pipeline de deploy (não auto-migrar em produção).
 - Rate limit de login admin: 5 tentativas / 15 min (vale também para `/2fa`).
 
 ---
