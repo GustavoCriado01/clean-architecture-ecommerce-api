@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Store.Application.Abstractions.Persistence;
 using Store.Application.Common;
+using Store.Domain.Exceptions;
 using Store.Domain.Orders;
+using EmailVo = Store.Domain.ValueObjects.Email;
 
 namespace Store.Infrastructure.Persistence.Repositories;
 
@@ -84,6 +86,51 @@ internal sealed class OrderRepository : IOrderRepository
             .ToListAsync(cancellationToken);
 
         return new PagedResult<Order>(items, pagination.Page, pagination.Take, total);
+    }
+
+    public async Task<IReadOnlyList<OrderLookupItem>> SearchForLookupAsync(
+        string? term, int limit, CancellationToken cancellationToken)
+    {
+        if (limit <= 0) limit = 10;
+
+        var query =
+            from o in _db.Orders.AsNoTracking()
+            join c in _db.Customers.AsNoTracking() on o.CustomerId equals c.Id
+            select new { o.Id, o.OrderNumber, o.Status, o.CreatedAt, CustomerName = c.Name, CustomerEmail = c.Email };
+
+        if (!string.IsNullOrWhiteSpace(term))
+        {
+            var trimmed = term.Trim();
+            var pattern = $"%{trimmed}%";
+            // E-mail é value object convertido: ILike sobre ele não traduz, mas a
+            // IGUALDADE sim (o conversor é aplicado à constante). Por isso e-mail
+            // casa por igualdade (termo completo), número e nome por "contains".
+            var email = TryParseEmail(trimmed);
+            query = email is not null
+                ? query.Where(x => EF.Functions.ILike(x.OrderNumber, pattern)
+                                || EF.Functions.ILike(x.CustomerName, pattern)
+                                || x.CustomerEmail == email)
+                : query.Where(x => EF.Functions.ILike(x.OrderNumber, pattern)
+                                || EF.Functions.ILike(x.CustomerName, pattern));
+        }
+
+        // Materializa o Email como VO (o conversor lê a coluna) e converte em
+        // memória — projetar c.Email.Value direto no SQL não é traduzível.
+        var rows = await query
+            .OrderByDescending(x => x.CreatedAt)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .Select(r => new OrderLookupItem(
+                r.Id, r.OrderNumber, r.CustomerName, r.CustomerEmail.Value, r.Status, r.CreatedAt))
+            .ToList();
+    }
+
+    private static EmailVo? TryParseEmail(string value)
+    {
+        try { return new EmailVo(value); }
+        catch (DomainException) { return null; }
     }
 
     public async Task<IReadOnlyList<Order>> GetExpirableAwaitingPaymentAsync(

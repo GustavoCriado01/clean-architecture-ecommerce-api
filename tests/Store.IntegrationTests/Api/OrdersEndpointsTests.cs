@@ -171,6 +171,46 @@ public sealed class OrdersEndpointsTests : IntegrationTestBase
         list!.Data.Should().Contain(o => o.Id == orderId);
     }
 
+    // ---- Autocomplete de pedidos (#2): por número, nome e e-mail -----------
+
+    [Fact]
+    public async Task Lookup_ByOrderNumber_And_CustomerName_ReturnsOrderWithFriendlyIdentifiers()
+    {
+        var (customerId, cartId, addressId, _) = await SeedReadyCartAsync();
+        var orderId = await CreateOrderAsCustomerAsync(customerId, cartId, addressId);
+
+        AsAdmin();
+        var order = await Client.GetFromJsonAsync<OrderDto>($"/api/orders/{orderId}", JsonOptions);
+        var number = order!.OrderNumber;
+
+        // Por número do pedido (contains).
+        var byNumber = await Client.GetFromJsonAsync<List<OrderLookupDto>>(
+            $"/api/orders/lookup?term={number[..8]}", JsonOptions);
+        byNumber!.Should().Contain(o => o.Id == orderId && o.OrderNumber == number);
+        byNumber!.Single(o => o.Id == orderId).CustomerName.Should().NotBeNullOrWhiteSpace();
+        byNumber!.Single(o => o.Id == orderId).CustomerEmail.Should().Contain("@");
+
+        // Por nome do cliente (contains) — RegisterCustomerAsync usa "Cliente Teste".
+        var byName = await Client.GetFromJsonAsync<List<OrderLookupDto>>(
+            "/api/orders/lookup?term=Cliente", JsonOptions);
+        byName!.Should().Contain(o => o.Id == orderId);
+
+        // Termo improvável => não retorna o pedido.
+        var none = await Client.GetFromJsonAsync<List<OrderLookupDto>>(
+            "/api/orders/lookup?term=zzz-nao-existe-zzz", JsonOptions);
+        none!.Should().NotContain(o => o.Id == orderId);
+    }
+
+    [Fact]
+    public async Task Lookup_AsCustomer_Forbidden()
+    {
+        var (customerId, _, _, _) = await SeedReadyCartAsync();
+
+        AsCustomer(customerId);
+        var resp = await Client.GetAsync("/api/orders/lookup?term=ORD");
+        resp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
     // ---- Phase 12: bloqueio Preparing/Shipped + orderNumber filter ---------
 
     [Fact]

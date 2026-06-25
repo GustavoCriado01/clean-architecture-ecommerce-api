@@ -16,6 +16,16 @@ public interface IOrderRepository
         OrderFilters filters,
         PaginationRequest pagination,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Busca enxuta para autocomplete administrativo: casa o termo com número do
+    /// pedido OU nome do cliente (contains, case-insensitive) e, quando o termo é
+    /// um e-mail válido, também com o e-mail do cliente (igualdade). Retorna no
+    /// máximo <paramref name="limit"/> itens, mais recentes primeiro.
+    /// </summary>
+    Task<IReadOnlyList<OrderLookupItem>> SearchForLookupAsync(
+        string? term, int limit, CancellationToken cancellationToken);
+
     /// <summary>
     /// Pedidos em <see cref="OrderStatus.AwaitingPayment"/> criados antes do
     /// <paramref name="cutoff"/> — candidatos a expiração por timeout de pagamento.
@@ -34,3 +44,12 @@ public interface IOrderRepository
     void Add(Order order);
     void Update(Order order);
 }
+
+/// <summary>Projeção enxuta (pedido × cliente) para autocomplete administrativo.</summary>
+public sealed record OrderLookupItem(
+    Guid Id,
+    string OrderNumber,
+    string CustomerName,
+    string CustomerEmail,
+    OrderStatus Status,
+    DateTime CreatedAt);

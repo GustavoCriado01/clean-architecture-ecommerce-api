@@ -72,6 +72,24 @@ public sealed class OrdersController : ControllerBase
         return Ok(result.ToResponse());
     }
 
+    /// <summary>
+    /// Autocomplete de pedidos por número, nome ou e-mail do cliente — usado em
+    /// telas administrativas (ex.: associar nota fiscal) para o admin não precisar
+    /// do GUID interno do pedido.
+    /// </summary>
+    [HttpGet("lookup")]
+    [RequirePermission(Permission.ViewOrders)]
+    public async Task<ActionResult<IReadOnlyList<OrderLookupDto>>> Lookup(
+        [FromQuery] string? term,
+        [FromQuery] int limit,
+        [FromServices] IQueryHandler<SearchOrdersForLookupQuery, IReadOnlyList<OrderLookupDto>> handler,
+        CancellationToken cancellationToken)
+    {
+        var result = await handler.HandleAsync(
+            new SearchOrdersForLookupQuery(term, limit > 0 ? limit : 10), cancellationToken);
+        return Ok(result);
+    }
+
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<OrderDto>> GetById(
         Guid id,
