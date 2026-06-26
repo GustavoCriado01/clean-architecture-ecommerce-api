@@ -18,4 +18,8 @@ public sealed record ProductSummaryDto(
     // filtrados); preenchido nas listagens administrativas para o badge "Removido".
     bool IsDeleted = false,
     DateTime? DeletedAt = null,
-    string? DeleteReason = null);
+    string? DeleteReason = null,
+    // Preço cheio e promocional (quando houver) — permitem ao storefront exibir
+    // o desconto ("-X%") e o preço antigo riscado já na vitrine/listagem.
+    MoneyDto? Price = null,
+    MoneyDto? PromotionalPrice = null);
