@@ -22,6 +22,14 @@ internal sealed class StoreSettingsConfiguration : IEntityTypeConfiguration<Stor
         builder.Property(s => s.SupportEmail).HasMaxLength(200);
         builder.Property(s => s.SupportPhone).HasMaxLength(50);
         builder.Property(s => s.WebsiteUrl).HasMaxLength(2048);
+
+        // Conteúdo da vitrine (faixa de aviso + parcelamento/Pix).
+        builder.Property(s => s.AnnouncementEnabled).IsRequired().HasDefaultValue(true);
+        builder.Property(s => s.AnnouncementText).HasMaxLength(200);
+        builder.Property(s => s.MaxInterestFreeInstallments).IsRequired().HasDefaultValue(10);
+        builder.Property(s => s.ShowPixPrice).IsRequired().HasDefaultValue(true);
+        builder.Property(s => s.PixDiscountPercent).IsRequired().HasDefaultValue(5);
+
         builder.Property(s => s.UpdatedAt).IsRequired();
 
         builder.Ignore(s => s.DomainEvents);

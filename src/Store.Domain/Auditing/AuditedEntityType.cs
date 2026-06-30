@@ -19,5 +19,8 @@ public enum AuditedEntityType
     FinancialReconciliationRun = 14,
     FinancialReconciliationItem = 15,
     DataPrivacyRequest = 16,
-    FeatureFlag = 17
+    FeatureFlag = 17,
+    Promotion = 18,
+    SeoSetting = 19,
+    ProductReview = 20
 }

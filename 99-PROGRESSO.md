@@ -4,6 +4,78 @@ Este arquivo deve ser atualizado sempre que uma sessão do Claude Code terminar 
 
 Objetivo: permitir continuar exatamente de onde parou.
 
+## EPIC 2026-06-26 — Vitrine profissional + conteúdo editável (branch feat/ui-redesign)
+
+Epic full-stack em 6 fases (plano aprovado). Layout no padrão PME-BR + conteúdo da vitrine editável
+pelo admin. Fase 1 (storefront-only) concluída; ver `ecommerce-frontend/99-PROGRESSO-FRONTEND.md`.
+
+### Fase 6 — Avaliações de produto — CONCLUÍDA (ADR-053) — EPIC COMPLETO
+- **Domain** `Store.Domain/Reviews`: `ProductReview` (1/par produto+cliente; nota 1..5; nome snapshot;
+  AdminReply; flags AdminLoved/AdminResolved) + `ProductReviewReaction` ("amei" do cliente, contagem
+  derivada). Repo+configs+DbSets; migration **`AddProductReviews`** aplicada.
+- **App:** CreateReview/ToggleLove (cliente), Reply/Moderate/Delete (admin), queries GetProductReviews
+  (público, com média/contagem/lovedByMe/mine), GetTopRated (admin), GetRecentReviews (fila admin).
+  `ProductSummaryDto` ganhou RatingAverage/RatingCount preenchidos em lote no `ProductFavoriteMapper`.
+- **API:** `ReviewsController` (público/cliente: GET/POST/love), `AdminReviewsController` (fila, top-rated,
+  reply, moderate, delete). RBAC `ViewReviews`/`ManageReviews` (Administrator+Support).
+- **Verificado ao vivo:** criar review → média 5/1 no público; top-rated resolve nome+imagem.
+- **Frontend storefront:** `StarRating`, estrelas no card, `ReviewsSection` na PDP (média, lista, form
+  p/ logado, amei). **Admin:** menu "Avaliações" + tela `/reviews` (responder/amei/resolvido/excluir) +
+  card "mais bem avaliados" no Dashboard. **856 unit (+7) / 236 storefront / 167 admin verdes.**
+
+### Fase 5 — Newsletter + cupom de boas-vindas — CONCLUÍDA (ADR-052)
+- **Domain** `NewsletterSubscriber` (e-mail único; `WelcomeCouponCode`); repo+config+DbSet; migration
+  **`AddNewsletter`** aplicada. `SubscribeNewsletterCommand` público idempotente: 1ª vez emite cupom real
+  (`Coupon` Percentage 10%, MaxUses 1, 30 dias, código `BEMVINDO####` único) e devolve o código;
+  reinscrição devolve o mesmo (AlreadySubscribed). `POST /api/newsletter` (AllowAnonymous).
+- **Verificado ao vivo:** subscribe → BEMVINDOZXQY; re-subscribe → mesmo código, alreadySubscribed=true.
+- **Storefront:** `NewsletterSignup` no rodapé do `StoreShell` (mostra o cupom no sucesso). 849 unit (+5).
+- E-mail de confirmação e tela admin de inscritos ficam como follow-up (repo já tem `CountAsync`).
+
+### Fase 4 — SEO editável por página — CONCLUÍDA (ADR-051)
+- **Domain** `Store.Domain/Seo`: `SeoSetting` (coleção keyed por `PageKey`; catálogo `SeoPages`
+  home|catalog|product; índice único; Title/Description/OgImageUrl validados). OG image = URL (sem upload).
+- **App/Infra:** `ISeoSettingRepository`+impl, EF config, DbSet, migration **`AddSeoSettings`** aplicada.
+  `GetSeoSettingsQuery` (todas as páginas, vazias quando não editadas) + `UpsertSeoSettingCommand`
+  (PageKey vem da rota — opcional no corpo). `SeoController`: `/seo/public`, `/seo`, `PUT /seo/{key}`.
+- **RBAC** `ManageSeo` (Administrator). Auditoria reusa `SettingsUpdated`+`AuditedEntityType.SeoSetting`.
+- **Verificado ao vivo:** `PUT /seo/home` → reflete em `/seo/public`.
+- **Storefront:** `PageMeta` usa metadata NATIVA do React 19 (sem libs); aplicado em Home/Catálogo/PDP
+  com cascata prop→admin→defaults (PDP usa nome/descrição/imagem do produto). 844 unit (+6).
+- **Admin:** menu "SEO" (`Globe`) + tela `/seo` (form por página). Storefront 236 / admin 167 verdes.
+
+### Fase 3 — Módulo Promoções (banners + curadoria + modal) — CONCLUÍDA (ADR-050)
+- **Domain** `Store.Domain/Promotions`: `StorefrontBanner` (Hero|PromoStrip|Modal; imagem por upload;
+  janela StartsAt/EndsAt; ModalDelaySeconds; invariantes link/janela; `IsActiveAt`) + `FeaturedProduct`
+  (curadoria Offers|Featured; índice único (Section,ProductId); `Reorder`).
+- **App/Infra:** `IPromotionRepository`+`PromotionRepository`; EF configs; DbSets; migration
+  **`AddStorefrontPromotions`** criada e **aplicada**. Commands (criar/editar/excluir banner, upload de
+  imagem reusando storage/imageprocessor, `SetFeaturedProducts` por reconciliação) + queries (admin lista/
+  detalhe; público banners agrupados; seções resolvidas em `ProductSummaryDto` via `ProductFavoriteMapper`).
+  Novo `IProductRepository.GetByIdsAsync`.
+- **API** `PromotionsController`: público `/promotions/public` e `/public/featured`; admin CRUD+upload+featured.
+- **RBAC** `ViewPromotions`/`ManagePromotions` (só Administrator v1). Auditoria Promotion* +
+  `AuditedEntityType.Promotion`.
+- **Verificado ao vivo:** login admin → POST banner → aparece em `/promotions/public` (hero).
+- **Testes:** 838 unit (+11 StorefrontBanner). Frontend storefront 236 / admin 167 verdes.
+- **Frontend storefront:** `features/promotions` + `HeroCarousel` (embla) + `PromoModal` + Home consome
+  com fallback (hero/faixas/seções/modal). **Admin:** menu+tela `/promotions` (banners CRUD+upload+curadoria).
+
+### Fase 2 — Identidade editável (faixa de aviso + parcelamento) — CONCLUÍDA
+- **Domain:** `StoreSettings` ganhou campos da vitrine — `AnnouncementEnabled`/`AnnouncementText` +
+  parcelamento `MaxInterestFreeInstallments` (1..12), `ShowPixPrice`, `PixDiscountPercent` (0..100) — e o
+  método `ConfigureStorefront(...)` que protege as invariantes (DomainException fora de faixa).
+- **App:** `UpdateStoreSettingsCommand` (campos achatados + validação FluentValidation) chama
+  `ConfigureStorefront`; `StorefrontContentDto` no `StoreSettingsDto` e no `PublicStoreSettingsDto`;
+  `StoreSettingsMapping.ToStorefront` usa defaults quando não há linha (singleton ausente).
+- **Infra:** `StoreSettingsConfiguration` com `HasDefaultValue` nas colunas novas. Migration
+  **`20260626175515_AddStorefrontIdentityContent`** criada e **aplicada** no banco local
+  (`dotnet ef database update`).
+- **Testes:** 827 unit verdes (+6 de `ConfigureStorefront`). Endpoint público `/api/store-settings/public`
+  validado ao vivo (bloco `storefront` com defaults).
+- **Frontend:** admin tela Identidade com seção "Vitrine" (faixa + parcelamento); storefront consome via
+  `useStorefrontContent`/`useInstallmentConfig` (faixa, card e PDP). Storefront 236 / admin 167 testes verdes.
+
 ## FEATURE 2026-06-19 — Logs Estruturados (JSONL) com Correlação Cruzada — 1ª leva (ADR-049)
 
 **Branch:** `feat/operational-resilience` (não commitado). **Verde:** 809 unit + 304 integração (backend) + 162 admin + 220 storefront. Worker build ok. **Sem migration** (entidades já tinham `CorrelationId`).

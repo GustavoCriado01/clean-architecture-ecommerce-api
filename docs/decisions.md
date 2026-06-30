@@ -1099,6 +1099,131 @@ fora do HTTP. Ver `observability.md`, `operations.md`, `security.md`, `architect
 
 ---
 
+## ADR-050 — Promoções e conteúdo editável da vitrine
+
+**Contexto.** O storefront já consumia identidade white-label (`StoreSettings`: nome/logo/hero/cores)
+e, na fase anterior, faixa de aviso + parcelamento. Faltava ao admin **gerir o conteúdo promocional
+da home** sem deploy: banners do carrossel, faixas promocionais, um modal temporizado e a **curadoria**
+de quais produtos aparecem nas seções "Ofertas"/"Em destaque". O preço/desconto continua no cadastro
+do produto (fonte única) — aqui o foco é conteúdo visual + seleção.
+
+**Decisão.**
+- **Dois agregados novos** em `Store.Domain/Promotions`: `StorefrontBanner` (coleção; `BannerPlacement`
+  Hero|PromoStrip|Modal; título/subtítulo/CTA/link/imagem por upload; janela `StartsAt/EndsAt`;
+  `IsEnabled`; `SortOrder`; `ModalDelaySeconds` só p/ Modal; invariantes de link interno/http e janela)
+  e `FeaturedProduct` (curadoria: `FeaturedSection` Offers|Featured + `ProductId` + `SortOrder`; índice
+  único `(Section, ProductId)`).
+- **Imagem por banner** reusa `IFileStorageProvider`+`IImageProcessor` (WebP), key fixa
+  `promotions/{id}.webp` versionada na URL (cache-bust), como os assets da loja.
+- **Curadoria como reconciliação** (não recriar): mantém os que ficam (reordena via `Reorder`), remove
+  os que saíram, adiciona os novos — evita violar o índice único quando um produto permanece. Resolve
+  produtos em `ProductSummaryDto` reaproveitando `ProductFavoriteMapper`; produtos inativos/removidos
+  são omitidos no público (e rejeitados ao salvar).
+- **API** `PromotionsController`: público `GET /promotions/public` (banners ativos agrupados) e
+  `GET /promotions/public/featured` (seções resolvidas); admin CRUD de banners + upload + `PUT featured`.
+- **RBAC** `ViewPromotions`/`ManagePromotions` (ADR-050) — só Administrator na v1 (herança automática).
+  Auditoria: `PromotionCreated/Updated/Deleted` + `FeaturedProductsUpdated`, `AuditedEntityType.Promotion`.
+- **Storefront** consome com **fallback**: hero vira carrossel (`embla`) só quando há banners (senão o
+  hero estático com busca); faixas e seções idem; modal temporizado some por sessão (`sessionStorage`).
+- **Admin** tela `/promotions` (menu "Promoções"): lista de banners por posição (criar/editar/excluir +
+  upload) e curadoria por seção (buscar/adicionar/reordenar/remover).
+
+**Por quê.** Separar conteúdo (banners/curadoria) de preço (produto) evita dupla fonte de verdade.
+Fallback automático mantém a home boa mesmo sem nenhum banner cadastrado. Reconciliação da curadoria
+respeita o índice único sem dois SaveChanges.
+
+**Consequências.** Migration `AddStorefrontPromotions` (tabelas `StorefrontBanners`/`FeaturedProducts`)
+criada e aplicada. Novo método `IProductRepository.GetByIdsAsync`. Sem libs novas (embla já existia).
+Modal/curadoria são por loja (singleton lógico de conteúdo). Futuro: agendamento avançado, segmentação,
+A/B; hoje a janela `StartsAt/EndsAt` já permite programar campanhas.
+
+---
+
+## ADR-051 — SEO editável por página (metadata nativa do React 19)
+
+**Contexto.** O storefront não tinha controle de `<title>`/`description`/Open Graph por página —
+ruim para busca e compartilhamento. O admin precisava editar isso "do jeito que achar melhor",
+em tela e menu próprios.
+
+**Decisão.**
+- **Coleção `SeoSetting`** (`Store.Domain/Seo`) keyed por `PageKey` de um catálogo fechado
+  (`SeoPages`: `home`, `catalog`, `product`); índice único no `PageKey`. Campos opcionais
+  `Title`/`Description`/`OgImageUrl` (validados: textos com teto, OG só http(s)).
+- **OG image como URL** (admin cola a URL de um asset/imagem) em vez de upload dedicado — escopo
+  enxuto; o admin pode reusar a URL de qualquer imagem já hospedada.
+- **API** `SeoController`: `GET /seo/public` (anônimo, p/ storefront), `GET /seo` (admin) e
+  `PUT /seo/{pageKey}` (upsert; `PageKey` vem da rota — opcional no corpo p/ não exigir duplicar).
+  `GetSeoSettingsQuery` devolve TODAS as páginas do catálogo (vazias quando não editadas).
+- **RBAC** `ManageSeo` (só Administrator). Auditoria reusa `SettingsUpdated` + `AuditedEntityType.SeoSetting`.
+- **Storefront** usa a **metadata NATIVA do React 19**: componente `PageMeta` renderiza `<title>`/
+  `<meta>` (içados para o `<head>` pelo React) com prioridade prop → SEO do admin → defaults
+  (nome da loja; na PDP, nome/descrição/imagem do produto). Sem libs (`react-helmet` desnecessário).
+
+**Por quê.** React 19 hoista metadata, então não há dependência extra. Catálogo fechado evita chaves
+soltas e dá ao admin um formulário previsível. Default em cascata mantém SEO bom mesmo sem edição.
+
+**Consequências.** Migration `AddSeoSettings` (tabela `SeoSettings`) criada e aplicada. Tela admin
+`/seo` (menu "SEO"). Futuro: sitemap.xml/robots dinâmicos, dados estruturados (JSON-LD), upload de OG.
+
+---
+
+## ADR-052 — Newsletter + cupom de boas-vindas
+
+**Contexto.** Faltava captura de leads na vitrine e o incentivo clássico de PME ("ganhe X% na 1ª
+compra"), já prometido na faixa de aviso. Precisava ser público, simples e sem duplicar cupons em
+reinscrições.
+
+**Decisão.**
+- **`NewsletterSubscriber`** (`Store.Domain/Newsletter`): e-mail único (lowercase), `Source`,
+  `WelcomeCouponCode`, `CreatedAt`. Índice único no e-mail.
+- **`SubscribeNewsletterCommand`** (público): idempotente — reinscrição devolve o MESMO cupom
+  (`AlreadySubscribed=true`) sem criar outro. Na 1ª vez, **emite um cupom real** reusando `Coupon`
+  (`Percentage` 10%, `MaxUses=1`, validade 30 dias, código único `BEMVINDO####` sem caracteres
+  ambíguos) e devolve o código na resposta.
+- **API** `POST /api/newsletter` (`[AllowAnonymous]`). Sem RBAC (público).
+- **Storefront:** `NewsletterSignup` no rodapé do `StoreShell` — exibe o cupom na hora do sucesso.
+
+**Por quê.** Reusar `Coupon` dá um cupom **de verdade** (validável no checkout) sem subsistema novo.
+Idempotência evita enxurrada de cupons e e-mails repetidos. Devolver o código na resposta entrega o
+incentivo imediatamente — **e-mail de confirmação fica como follow-up** (evita montar template agora).
+
+**Consequências.** Migration `AddNewsletter` (tabela `NewsletterSubscribers`) criada e aplicada.
+Cada inscrição cria uma linha em `Coupons`. Futuro: e-mail de boas-vindas (template + dispatch),
+double opt-in, tela admin de inscritos (repo já tem `CountAsync`), integração com provedor de e-mail marketing.
+
+---
+
+## ADR-053 — Avaliações de produto (reviews)
+
+**Contexto.** Faltava prova social: avaliações de clientes com estrelas na PDP e no card, moderação
+pelo admin e um ranking dos mais bem avaliados no dashboard.
+
+**Decisão.**
+- **`ProductReview`** (`Store.Domain/Reviews`): produto+cliente (índice único — 1 avaliação por par),
+  nota 1..5, comentário, **nome do cliente fotografado** (consistência pós-troca/anonimização), resposta
+  da loja (`AdminReply`) e flags de moderação `AdminLoved`/`AdminResolved`. **`ProductReviewReaction`**:
+  "amei" do cliente (único ReviewId+CustomerId; contagem derivada por consulta, sem denormalizar).
+- **Autenticação dupla:** ler é público; **criar/reagir exige cliente logado** (`CustomerOrAdmin` +
+  `ICurrentUserService.UserId`); **moderar exige admin** (`ManageReviews`). Criar é upsert (reavaliar
+  edita a própria). Reações: cliente só "amei"; admin "amei"/"resolvido" (flags da loja) + responder/excluir.
+- **Estrelas no card:** `ProductSummaryDto` ganhou `RatingAverage`/`RatingCount`, preenchidos **em lote**
+  no `ProductFavoriteMapper.ToSummariesAsync` (parâmetro opcional `IReviewRepository`) — sem N+1; busca e
+  curadoria já mostram estrelas.
+- **Dashboard:** card "mais bem avaliados" via **endpoint próprio** (`/admin/reviews/top-rated`), sem
+  inchar a query monolítica do dashboard; some quando não há avaliações.
+- **RBAC** `ViewReviews`/`ManageReviews` (Administrator + Support — atendimento modera). Auditoria
+  `ReviewReplied`/`ReviewModerated`/`ReviewDeleted` + `AuditedEntityType.ProductReview`.
+
+**Por quê.** Snapshot do nome evita inconsistência/LGPD nas listagens. Agregados em lote dão estrelas no
+card sem reescrever as queries de produto. Endpoint separado de top-rated mantém o dashboard desacoplado.
+
+**Consequências.** Migration `AddProductReviews` (tabelas `ProductReviews`/`ProductReviewReactions`)
+criada e aplicada. `IProductRepository.GetByIdsAsync` (já criado na ADR-050) reusado. `ToSummariesAsync`
+ganhou parâmetro opcional — call sites públicos passam o review repo. Futuro: compra verificada,
+denúncia/abuso, ordenação por úteis, fotos na avaliação, e-mail pedindo avaliação pós-entrega.
+
+---
+
 ## Resumo executivo
 
 | # | Decisão | Status |

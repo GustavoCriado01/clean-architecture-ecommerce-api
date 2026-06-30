@@ -24,6 +24,10 @@ public static class StorageKeys
     public static string EmailAsset(string templateKey) =>
         $"email-assets/{templateKey}{ImageExtension}";
 
+    /// <summary>promotions/{bannerId}.webp</summary>
+    public static string PromotionBanner(Guid bannerId) =>
+        $"promotions/{bannerId}{ImageExtension}";
+
     /// <summary>order-invoices/{orderId}/{fileId}.pdf</summary>
     public static string OrderInvoicePdf(Guid orderId, Guid fileId) =>
         $"order-invoices/{orderId}/{fileId}.pdf";

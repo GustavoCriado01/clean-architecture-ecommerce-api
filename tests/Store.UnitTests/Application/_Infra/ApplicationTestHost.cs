@@ -46,6 +46,7 @@ internal sealed class ApplicationTestHost : IDisposable
     public Store.Application.Operations.IConsistencyCheckQueries ConsistencyQueries { get; }
     public Store.Application.Operations.IOperationalAlertDetectionQueries AlertDetectionQueries { get; }
     public IShipmentRepository Shipments { get; }
+    public IReviewRepository Reviews { get; }
     public IProcessedExternalEventRepository ProcessedEvents { get; }
     public IShippingProvider ShippingProvider { get; }
     public IIdempotencyGuard Idempotency { get; }
@@ -92,6 +93,10 @@ internal sealed class ApplicationTestHost : IDisposable
             .Returns((IReadOnlySet<Guid>)new HashSet<Guid>());
         Orders = Substitute.For<IOrderRepository>();
         Invoices = Substitute.For<IOrderInvoiceRepository>();
+        Reviews = Substitute.For<IReviewRepository>();
+        Reviews
+            .GetAggregatesAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyDictionary<Guid, ReviewAggregate>)new Dictionary<Guid, ReviewAggregate>());
         Reservations = Substitute.For<IInventoryReservationRepository>();
         Reservations
             .GetActiveReservedQuantityAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
@@ -215,6 +220,7 @@ internal sealed class ApplicationTestHost : IDisposable
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton(Products);
+        services.AddSingleton(Reviews);
         services.AddSingleton(Categories);
         services.AddSingleton(Customers);
         services.AddSingleton(AdminUsers);

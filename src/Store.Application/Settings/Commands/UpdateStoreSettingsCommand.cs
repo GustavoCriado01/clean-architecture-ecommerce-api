@@ -21,7 +21,14 @@ public sealed record UpdateStoreSettingsCommand(
     string? SecondaryColor,
     string? SupportEmail,
     string? SupportPhone,
-    string? WebsiteUrl) : ICommand<StoreSettingsDto>;
+    string? WebsiteUrl,
+    // Conteúdo da vitrine (faixa de aviso + parcelamento/Pix). Defaults sensatos
+    // quando o request antigo (sem esses campos) é desserializado.
+    bool AnnouncementEnabled = true,
+    string? AnnouncementText = null,
+    int MaxInterestFreeInstallments = 10,
+    bool ShowPixPrice = true,
+    int PixDiscountPercent = 5) : ICommand<StoreSettingsDto>;
 
 internal sealed class UpdateStoreSettingsCommandValidator : AbstractValidator<UpdateStoreSettingsCommand>
 {
@@ -42,6 +49,10 @@ internal sealed class UpdateStoreSettingsCommandValidator : AbstractValidator<Up
         RuleFor(x => x.WebsiteUrl).Must(BeHttpUrl)
             .When(x => !string.IsNullOrWhiteSpace(x.WebsiteUrl))
             .WithMessage("WebsiteUrl deve começar com http:// ou https://.");
+
+        RuleFor(x => x.AnnouncementText).MaximumLength(200);
+        RuleFor(x => x.MaxInterestFreeInstallments).InclusiveBetween(1, 12);
+        RuleFor(x => x.PixDiscountPercent).InclusiveBetween(0, 100);
     }
 
     private static bool BeHexColor(string? value) =>
@@ -94,6 +105,14 @@ internal sealed class UpdateStoreSettingsCommandHandler : ICommandHandler<Update
             command.WebsiteUrl,
             _clock.UtcNow);
 
+        settings.ConfigureStorefront(
+            command.AnnouncementEnabled,
+            command.AnnouncementText,
+            command.MaxInterestFreeInstallments,
+            command.ShowPixPrice,
+            command.PixDiscountPercent,
+            _clock.UtcNow);
+
         await _audit.LogAsync(
             AdminAuditAction.SettingsUpdated,
             AuditedEntityType.StoreSettings,
@@ -108,6 +127,11 @@ internal sealed class UpdateStoreSettingsCommandHandler : ICommandHandler<Update
                 command.SupportEmail,
                 command.SupportPhone,
                 command.WebsiteUrl,
+                command.AnnouncementEnabled,
+                command.AnnouncementText,
+                command.MaxInterestFreeInstallments,
+                command.ShowPixPrice,
+                command.PixDiscountPercent,
             },
             cancellationToken: cancellationToken);
 

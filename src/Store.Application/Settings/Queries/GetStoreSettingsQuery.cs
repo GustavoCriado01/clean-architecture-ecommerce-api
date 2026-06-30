@@ -35,12 +35,22 @@ internal static class StoreSettingsMapping
         s?.SecondaryColor,
         s?.SupportEmail,
         s?.SupportPhone,
-        s?.WebsiteUrl);
+        s?.WebsiteUrl,
+        ToStorefront(s));
 
     public static PublicStoreSettingsDto ToPublicDto(StoreSettings? s) => new(
         s?.StoreName,
         s?.LogoUrl,
         s?.HomeHeroImageUrl,
         s?.PrimaryColor,
-        s?.SecondaryColor);
+        s?.SecondaryColor,
+        ToStorefront(s));
+
+    /// <summary>Conteúdo da vitrine — usa os defaults da entidade quando não há linha.</summary>
+    private static StorefrontContentDto ToStorefront(StoreSettings? s) => new(
+        AnnouncementEnabled: s?.AnnouncementEnabled ?? true,
+        AnnouncementText: s?.AnnouncementText,
+        MaxInterestFreeInstallments: s?.MaxInterestFreeInstallments ?? 10,
+        ShowPixPrice: s?.ShowPixPrice ?? true,
+        PixDiscountPercent: s?.PixDiscountPercent ?? 5);
 }

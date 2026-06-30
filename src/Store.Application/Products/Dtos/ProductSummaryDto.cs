@@ -22,4 +22,7 @@ public sealed record ProductSummaryDto(
     // Preço cheio e promocional (quando houver) — permitem ao storefront exibir
     // o desconto ("-X%") e o preço antigo riscado já na vitrine/listagem.
     MoneyDto? Price = null,
-    MoneyDto? PromotionalPrice = null);
+    MoneyDto? PromotionalPrice = null,
+    // Avaliações (ADR-053): média e contagem para estrelas no card. 0/0 = sem avaliações.
+    double RatingAverage = 0,
+    int RatingCount = 0);

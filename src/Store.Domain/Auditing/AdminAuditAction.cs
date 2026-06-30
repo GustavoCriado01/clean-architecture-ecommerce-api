@@ -80,5 +80,16 @@ public enum AdminAuditAction
     FeatureFlagChanged = 110,
 
     // Exportação de dados (ADR-047).
-    DataExported = 120
+    DataExported = 120,
+
+    // Promoções / conteúdo da vitrine (ADR-050).
+    PromotionCreated = 130,
+    PromotionUpdated = 131,
+    PromotionDeleted = 132,
+    FeaturedProductsUpdated = 133,
+
+    // Avaliações de produto (ADR-053).
+    ReviewReplied = 140,
+    ReviewModerated = 141,
+    ReviewDeleted = 142
 }

@@ -9,7 +9,20 @@ public sealed record StoreSettingsDto(
     string? SecondaryColor,
     string? SupportEmail,
     string? SupportPhone,
-    string? WebsiteUrl);
+    string? WebsiteUrl,
+    StorefrontContentDto? Storefront = null);
+
+/// <summary>
+/// Conteúdo editável da vitrine: faixa de aviso e regras de parcelamento/Pix.
+/// Compartilhado entre o DTO administrativo e o público (o storefront precisa
+/// das regras de parcelamento para exibir no card e na PDP).
+/// </summary>
+public sealed record StorefrontContentDto(
+    bool AnnouncementEnabled,
+    string? AnnouncementText,
+    int MaxInterestFreeInstallments,
+    bool ShowPixPrice,
+    int PixDiscountPercent);
 
 /// <summary>
 /// Subconjunto público da identidade, exposto sem autenticação para o
@@ -21,6 +34,8 @@ public sealed record PublicStoreSettingsDto(
     string? HomeHeroImageUrl,
     string? PrimaryColor,
     string? SecondaryColor,
+    // Conteúdo editável da vitrine (faixa de aviso + parcelamento/Pix).
+    StorefrontContentDto? Storefront = null,
     // Bloco operacional (ADR-046): flags PÚBLICAS necessárias à UX da Store.
     PublicOperationalFlagsDto? Operational = null);
 

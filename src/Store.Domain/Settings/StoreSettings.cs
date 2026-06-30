@@ -28,6 +28,19 @@ public sealed class StoreSettings : Entity
     public string? SupportEmail { get; private set; }
     public string? SupportPhone { get; private set; }
     public string? WebsiteUrl { get; private set; }
+
+    // ---- Conteúdo da vitrine (editável pelo admin na tela Identidade) ----
+    /// <summary>Exibir a faixa de aviso no topo do storefront.</summary>
+    public bool AnnouncementEnabled { get; private set; } = true;
+    /// <summary>Mensagem da faixa; vazio = storefront usa as mensagens default.</summary>
+    public string? AnnouncementText { get; private set; }
+    /// <summary>Nº máximo de parcelas sem juros exibido na vitrine (1..12).</summary>
+    public int MaxInterestFreeInstallments { get; private set; } = 10;
+    /// <summary>Exibir o preço à vista no Pix.</summary>
+    public bool ShowPixPrice { get; private set; } = true;
+    /// <summary>Percentual de desconto no Pix (0..100).</summary>
+    public int PixDiscountPercent { get; private set; } = 5;
+
     public DateTime UpdatedAt { get; private set; }
 
     private StoreSettings() { }
@@ -56,6 +69,32 @@ public sealed class StoreSettings : Entity
         SupportEmail = Clean(supportEmail);
         SupportPhone = Clean(supportPhone);
         WebsiteUrl = ValidateUrl(websiteUrl);
+        UpdatedAt = now;
+    }
+
+    /// <summary>
+    /// Configura o conteúdo editável da vitrine: faixa de aviso e regras de
+    /// parcelamento/Pix exibidas no card e na PDP. Invariantes de faixa
+    /// (1..12 parcelas, 0..100% de desconto) são protegidas aqui.
+    /// </summary>
+    public void ConfigureStorefront(
+        bool announcementEnabled,
+        string? announcementText,
+        int maxInterestFreeInstallments,
+        bool showPixPrice,
+        int pixDiscountPercent,
+        DateTime now)
+    {
+        if (maxInterestFreeInstallments is < 1 or > 12)
+            throw new DomainException("Parcelas sem juros deve estar entre 1 e 12.");
+        if (pixDiscountPercent is < 0 or > 100)
+            throw new DomainException("Desconto do Pix deve estar entre 0 e 100%.");
+
+        AnnouncementEnabled = announcementEnabled;
+        AnnouncementText = Clean(announcementText);
+        MaxInterestFreeInstallments = maxInterestFreeInstallments;
+        ShowPixPrice = showPixPrice;
+        PixDiscountPercent = pixDiscountPercent;
         UpdatedAt = now;
     }
 

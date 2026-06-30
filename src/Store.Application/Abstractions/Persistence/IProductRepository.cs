@@ -6,6 +6,8 @@ namespace Store.Application.Abstractions.Persistence;
 public interface IProductRepository
 {
     Task<Product?> GetByIdAsync(Guid id, CancellationToken cancellationToken);
+    /// <summary>Carrega produtos por id (com imagens), sem ordem garantida. Usado pela curadoria de vitrine.</summary>
+    Task<IReadOnlyList<Product>> GetByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
     Task<bool> ExistsBySkuAsync(string sku, CancellationToken cancellationToken);
     Task<IReadOnlyList<Product>> ListByCategoryAsync(Guid categoryId, CancellationToken cancellationToken);
     Task<IReadOnlyList<string>> SearchSkusAsync(string? term, int limit, CancellationToken cancellationToken);

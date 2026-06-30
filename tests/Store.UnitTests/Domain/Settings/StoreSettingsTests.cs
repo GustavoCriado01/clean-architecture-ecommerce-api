@@ -98,4 +98,48 @@ public sealed class StoreSettingsTests
         var act = () => s.Update(null, null, null, null, null, url, Now);
         act.Should().Throw<DomainException>();
     }
+
+    [Fact]
+    public void New_HasSensibleStorefrontDefaults()
+    {
+        var s = new StoreSettings(Now);
+        s.AnnouncementEnabled.Should().BeTrue();
+        s.AnnouncementText.Should().BeNull();
+        s.MaxInterestFreeInstallments.Should().Be(10);
+        s.ShowPixPrice.Should().BeTrue();
+        s.PixDiscountPercent.Should().Be(5);
+    }
+
+    [Fact]
+    public void ConfigureStorefront_StoresValues_AndTrimsAnnouncement()
+    {
+        var s = new StoreSettings(Now);
+        s.ConfigureStorefront(false, "  Frete grátis  ", 6, false, 8, Now);
+
+        s.AnnouncementEnabled.Should().BeFalse();
+        s.AnnouncementText.Should().Be("Frete grátis");
+        s.MaxInterestFreeInstallments.Should().Be(6);
+        s.ShowPixPrice.Should().BeFalse();
+        s.PixDiscountPercent.Should().Be(8);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(13)]
+    public void ConfigureStorefront_InvalidInstallments_Throws(int parcels)
+    {
+        var s = new StoreSettings(Now);
+        var act = () => s.ConfigureStorefront(true, null, parcels, true, 5, Now);
+        act.Should().Throw<DomainException>();
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(101)]
+    public void ConfigureStorefront_InvalidPixDiscount_Throws(int pct)
+    {
+        var s = new StoreSettings(Now);
+        var act = () => s.ConfigureStorefront(true, null, 10, true, pct, Now);
+        act.Should().Throw<DomainException>();
+    }
 }

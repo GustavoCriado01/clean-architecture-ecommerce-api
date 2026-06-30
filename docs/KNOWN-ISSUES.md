@@ -5,6 +5,28 @@ Itens resolvidos ficam no histórico para servir de referência (e evitar reinci
 
 ---
 
+## Auditoria de prontidão comercial — 2026-06-19 (pontas soltas abertas)
+
+Ver `docs/product-readiness.md` (estado) e `docs/roadmap.md` (plano). Severidade: 🔴 crítico · 🟠 alto · 🟡 médio · ⚪ baixo.
+
+| ID | Categoria | Achado | Sev | Bloqueia venda? | Status |
+|---|---|---|---|---|---|
+| A-01 | Financeiro/Integração | Gateway de pagamento é `AlwaysApprove` (fake); em produção aprova tudo. Webhook off por padrão. | 🔴 | **Sim** (loja operacional) | Roadmap A |
+| A-02 | Frete/Integração | Cotação e criação de envio são simuladas (sem Correios/Melhor Envio real). | 🔴 | **Sim** (loja operacional) | Roadmap A |
+| A-03 | Fiscal | Sem emissão de NF-e real (módulo invoice interno). | 🟠 | **Sim** se vendido como "emite nota" | Roadmap A |
+| A-04 | Segurança/Config | `appsettings.Development.json` versiona dev defaults (`admin123`, dev JWT key, senha `store`). Não são de produção; risco se reaproveitados. | 🟡 | Não | Documentado (troubleshooting) |
+| A-05 | Testes | Sem E2E de navegador (Playwright); fluxos de dinheiro só cobertos por integração. | 🟡 | Não | Roadmap B |
+| A-06 | Performance/UX | Storefront/Admin sem code-splitting (bundle > 500 KB). | 🟡 | Não | Roadmap B |
+| A-07 | Observabilidade | 2ª leva de logs (e-mail/LGPD/flags/issues) e correlationId fora do HTTP pendentes. | 🟡 | Não | Roadmap B |
+| A-08 | Operacional/UX | Kill switch `Emails.*` é "Planejada" (não desliga envio real). | 🟡 | Não | Roadmap B |
+| A-09 | LGPD | Export de dados do próprio titular (art. 18) ausente; telefone anonimizado é placeholder (não nulo). | 🟡 | Não | Roadmap B/D |
+| A-10 | Valor PME | Sem relatórios de gestão (ticket/margem/ABC), onboarding/wizard, status page, automações pós-venda. | 🟡 | Não (reduz valor) | Roadmap B/C |
+| A-11 | Manutenção | Histórico do backend concentrado em 1 commit grande (trabalho não foi commitado incrementalmente). | ⚪ | Não | Aceito |
+
+**Bugs pequenos corrigidos nesta auditoria:** nenhum novo (o código está limpo: sem `TODO/FIXME`, dev endpoints gateados, paginação com clamp [1,100], sem segredo real versionado). O bug latente de testes (MSW baseURL vs apiClient) já foi corrigido na separação do frontend (commit `7d52679` no repo `ecommerce-frontend`).
+
+---
+
 ## KI-005 — Cartão aprovado não consumia reserva (oversell silencioso)
 
 - **Status:** ✅ Resolvido

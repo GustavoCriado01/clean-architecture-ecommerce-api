@@ -106,5 +106,27 @@ public enum Permission
     /// </summary>
     ExportOrders = 170,
     ExportCustomers = 171,
-    ExportProducts = 172
+    ExportProducts = 172,
+
+    /// <summary>
+    /// Promoções / conteúdo da vitrine (ADR-050): banners (hero/faixas/modal) e
+    /// curadoria das seções da home. <c>View</c> lê; <c>Manage</c> cria/edita/exclui.
+    /// Concedidas ao Administrator (herança automática); demais roles não gerenciam vitrine na v1.
+    /// </summary>
+    ViewPromotions = 180,
+    ManagePromotions = 181,
+
+    /// <summary>
+    /// SEO / metadados das páginas (ADR-051): título, descrição e imagem Open Graph
+    /// editáveis pelo admin. Só Administrator na v1.
+    /// </summary>
+    ManageSeo = 190,
+
+    /// <summary>
+    /// Avaliações de produto (ADR-053). <c>View</c> lê a fila/ranking; <c>Manage</c>
+    /// responde/exclui/reage (amei/resolvido). Concedidas ao Administrator e ao Support
+    /// (atendimento modera avaliações).
+    /// </summary>
+    ViewReviews = 200,
+    ManageReviews = 201
 }

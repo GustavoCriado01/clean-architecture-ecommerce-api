@@ -18,13 +18,27 @@ internal static class ProductFavoriteMapper
         IWishlistRepository wishlist,
         IInventoryReservationRepository reservations,
         ICurrentUserService currentUser,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReviewRepository? reviews = null)
     {
         var summaries = products.Select(p => p.Adapt<ProductSummaryDto>()).ToList();
         if (summaries.Count == 0)
             return summaries;
 
         var ids = products.Select(p => p.Id).ToArray();
+
+        // Avaliações (ADR-053): média/contagem em lote para estrelas no card.
+        if (reviews is not null)
+        {
+            var aggregates = await reviews.GetAggregatesAsync(ids, cancellationToken);
+            for (var i = 0; i < summaries.Count; i++)
+                if (aggregates.TryGetValue(summaries[i].Id, out var a))
+                    summaries[i] = summaries[i] with
+                    {
+                        RatingAverage = Math.Round(a.Average, 2),
+                        RatingCount = a.Count,
+                    };
+        }
 
         // Estoque disponível = físico − reservas ativas (sempre preenchido).
         var reserved = await reservations.GetActiveReservedQuantitiesAsync(ids, cancellationToken);

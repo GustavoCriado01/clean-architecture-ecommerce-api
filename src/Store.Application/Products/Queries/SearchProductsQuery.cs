@@ -20,17 +20,20 @@ internal sealed class SearchProductsQueryHandler : IQueryHandler<SearchProductsQ
     private readonly IWishlistRepository _wishlist;
     private readonly IInventoryReservationRepository _reservations;
     private readonly ICurrentUserService _currentUser;
+    private readonly IReviewRepository _reviews;
 
     public SearchProductsQueryHandler(
         IProductRepository products,
         IWishlistRepository wishlist,
         IInventoryReservationRepository reservations,
-        ICurrentUserService currentUser)
+        ICurrentUserService currentUser,
+        IReviewRepository reviews)
     {
         _products = products;
         _wishlist = wishlist;
         _reservations = reservations;
         _currentUser = currentUser;
+        _reviews = reviews;
     }
 
     public async Task<PagedResult<ProductSummaryDto>> HandleAsync(SearchProductsQuery query, CancellationToken cancellationToken)
@@ -39,7 +42,7 @@ internal sealed class SearchProductsQueryHandler : IQueryHandler<SearchProductsQ
         var result = await _products.SearchAsync(query.Term, query.CategoryId, query.IsActive, pagination, cancellationToken);
 
         var items = await ProductFavoriteMapper.ToSummariesAsync(
-            result.Items, _wishlist, _reservations, _currentUser, cancellationToken);
+            result.Items, _wishlist, _reservations, _currentUser, cancellationToken, _reviews);
 
         return new PagedResult<ProductSummaryDto>(items, result.Page, result.PageSize, result.TotalCount);
     }

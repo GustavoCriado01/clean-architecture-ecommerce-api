@@ -54,6 +54,12 @@ public class StoreDbContext : DbContext
     public DbSet<FinancialReconciliationItem> FinancialReconciliationItems => Set<FinancialReconciliationItem>();
     public DbSet<Store.Domain.Privacy.DataPrivacyRequest> DataPrivacyRequests => Set<Store.Domain.Privacy.DataPrivacyRequest>();
     public DbSet<Store.Domain.Configuration.FeatureFlag> FeatureFlags => Set<Store.Domain.Configuration.FeatureFlag>();
+    public DbSet<Store.Domain.Promotions.StorefrontBanner> StorefrontBanners => Set<Store.Domain.Promotions.StorefrontBanner>();
+    public DbSet<Store.Domain.Promotions.FeaturedProduct> FeaturedProducts => Set<Store.Domain.Promotions.FeaturedProduct>();
+    public DbSet<Store.Domain.Seo.SeoSetting> SeoSettings => Set<Store.Domain.Seo.SeoSetting>();
+    public DbSet<Store.Domain.Newsletter.NewsletterSubscriber> NewsletterSubscribers => Set<Store.Domain.Newsletter.NewsletterSubscriber>();
+    public DbSet<Store.Domain.Reviews.ProductReview> ProductReviews => Set<Store.Domain.Reviews.ProductReview>();
+    public DbSet<Store.Domain.Reviews.ProductReviewReaction> ProductReviewReactions => Set<Store.Domain.Reviews.ProductReviewReaction>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

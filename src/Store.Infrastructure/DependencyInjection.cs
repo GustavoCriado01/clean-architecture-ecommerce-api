@@ -72,6 +72,10 @@ public static class DependencyInjection
         services.AddScoped<IEmailLogRepository, EmailLogRepository>();
         services.AddScoped<ISavedPaymentMethodRepository, SavedPaymentMethodRepository>();
         services.AddScoped<IStoreSettingsRepository, StoreSettingsRepository>();
+        services.AddScoped<IPromotionRepository, PromotionRepository>();
+        services.AddScoped<ISeoSettingRepository, SeoSettingRepository>();
+        services.AddScoped<INewsletterRepository, NewsletterRepository>();
+        services.AddScoped<IReviewRepository, ReviewRepository>();
         services.AddScoped<IAbandonedCartRecoveryRepository, AbandonedCartRecoveryRepository>();
         services.AddScoped<IAbandonedCartQueryService, AbandonedCartQueryService>();
 

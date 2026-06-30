@@ -20,6 +20,17 @@ internal sealed class ProductRepository : IProductRepository
             .Include(p => p.Images)
             .FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
 
+    public async Task<IReadOnlyList<Product>> GetByIdsAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
+    {
+        if (ids.Count == 0) return [];
+        return await _db.Products
+            .AsNoTracking()
+            .Include(p => p.Images)
+            .Where(p => ids.Contains(p.Id))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<bool> ExistsBySkuAsync(string sku, CancellationToken cancellationToken)
     {
         var target = new Sku(sku);

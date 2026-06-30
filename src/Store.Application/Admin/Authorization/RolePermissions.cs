@@ -40,6 +40,9 @@ public static class RolePermissions
                 // Exportação de clientes e pedidos (ADR-047).
                 Permission.ExportCustomers,
                 Permission.ExportOrders,
+                // Moderação de avaliações (ADR-053).
+                Permission.ViewReviews,
+                Permission.ManageReviews,
             },
 
             // Financeiro: pagamentos (ações), notas (ações), pedidos/clientes/cupons
