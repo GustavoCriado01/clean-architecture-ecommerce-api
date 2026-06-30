@@ -30,9 +30,20 @@ public sealed class RolePermissionsTests
     [Fact]
     public void Auditor_OnlyHasViewAuditLog()
     {
-        // ADR-045/046 — Auditor enxerga (somente leitura) LGPD e controles operacionais.
+        // ADR-045 — Auditor enxerga (somente leitura) a trilha de auditoria e LGPD.
+        // Controles operacionais (Feature Flags) ficam restritos ao Administrator.
         RolePermissions.For(AdminRole.Auditor).Should()
-            .BeEquivalentTo(new[] { Permission.ViewAuditLog, Permission.ViewDataPrivacy, Permission.ViewFeatureFlags });
+            .BeEquivalentTo(new[] { Permission.ViewAuditLog, Permission.ViewDataPrivacy });
+    }
+
+    [Fact]
+    public void OnlyAdministrator_HasViewFeatureFlags()
+    {
+        RolePermissions.Has(AdminRole.Administrator, Permission.ViewFeatureFlags).Should().BeTrue();
+        RolePermissions.Has(AdminRole.Auditor, Permission.ViewFeatureFlags).Should().BeFalse();
+        RolePermissions.Has(AdminRole.Support, Permission.ViewFeatureFlags).Should().BeFalse();
+        RolePermissions.Has(AdminRole.Finance, Permission.ViewFeatureFlags).Should().BeFalse();
+        RolePermissions.Has(AdminRole.Logistics, Permission.ViewFeatureFlags).Should().BeFalse();
     }
 
     [Fact]

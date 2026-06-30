@@ -92,13 +92,12 @@ public static class RolePermissions
             },
 
             // Auditor: trilha de auditoria (somente leitura) + visibilidade das
-            // solicitações LGPD (ADR-045) e dos controles operacionais (ADR-046) — sem
-            // ações. Segregação de funções.
+            // solicitações LGPD (ADR-045) — sem ações. Segregação de funções.
+            // Controles operacionais (Feature Flags) ficam restritos ao Administrator.
             [AdminRole.Auditor] = new HashSet<Permission>
             {
                 Permission.ViewAuditLog,
                 Permission.ViewDataPrivacy,
-                Permission.ViewFeatureFlags,
             },
         };
 

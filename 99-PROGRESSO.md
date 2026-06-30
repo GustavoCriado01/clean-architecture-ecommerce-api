@@ -4,6 +4,17 @@ Este arquivo deve ser atualizado sempre que uma sessão do Claude Code terminar 
 
 Objetivo: permitir continuar exatamente de onde parou.
 
+## AJUSTE 2026-06-30 — RBAC: "Controles Operacionais" só Administrator
+
+- `ViewFeatureFlags` deixou de ser concedida ao Auditor — agora é **exclusiva do Administrator**
+  (View e Manage). A tela "Controles Operacionais" (Feature Flags) some para o Auditor; ele mantém
+  Auditoria + Privacidade/LGPD. Ver emenda na ADR-046.
+- **Alertas Operacionais** (`ViewOperationalAlerts`) **inalterado** — Financeiro/Support/Logística
+  seguem vendo em leitura (faz sentido p/ o Financeiro: alertas de pagamento/estorno).
+- Backend (fonte da verdade): `RolePermissions.cs` + comentário em `Permission.cs` + testes
+  (`OnlyAdministrator_HasViewFeatureFlags`). Espelho frontend: `permissions.ts` + testes
+  (`permissions`/`adminNav`/`AdminShell`). Backend 12/12 RBAC verdes; frontend 20/20 nos afetados.
+
 ## EPIC 2026-06-26 — Vitrine profissional + conteúdo editável (branch feat/ui-redesign)
 
 Epic full-stack em 6 fases (plano aprovado). Layout no padrão PME-BR + conteúdo da vitrine editável

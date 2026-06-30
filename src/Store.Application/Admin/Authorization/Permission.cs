@@ -95,7 +95,7 @@ public enum Permission
 
     /// <summary>
     /// Feature Flags / Kill Switch (ADR-046). <c>View</c> lê os controles operacionais;
-    /// <c>Manage</c> liga/desliga (só Administrator). Auditor visualiza (segregação).
+    /// <c>Manage</c> liga/desliga. Ambas restritas ao Administrator na v1.
     /// </summary>
     ViewFeatureFlags = 160,
     ManageFeatureFlags = 161,
