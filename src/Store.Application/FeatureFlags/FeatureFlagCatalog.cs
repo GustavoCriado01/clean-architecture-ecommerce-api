@@ -50,6 +50,9 @@ public static class FeatureFlagCatalog
         new(FeatureFlagKeys.Shipping.ShipmentCreationEnabled, "Criação de envio (provider)",
             "Permite criar o envio no provider externo. Desligar pausa qualquer criação de envio. (Preparada.)",
             FeatureFlagCategory.Shipping, DefaultValue: true, IsCritical: true, RequiresReasonToChange: true, IsPublic: false),
+        new(FeatureFlagKeys.Shipping.MelhorEnvioEnabled, "Integração Melhor Envio",
+            "Usa o Melhor Envio como provider de cotação. Desligar degrada para o cálculo interno sem quebrar o checkout (ADR-054).",
+            FeatureFlagCategory.Shipping, DefaultValue: true, IsCritical: true, RequiresReasonToChange: true, IsPublic: false),
 
         // ---- E-mails ----
         new(FeatureFlagKeys.Emails.Enabled, "E-mails habilitados",

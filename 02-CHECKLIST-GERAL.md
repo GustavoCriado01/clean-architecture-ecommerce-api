@@ -570,3 +570,18 @@ Legenda:
 - [x] Frontend storefront — "meus pedidos" exibe produto/preço/endereço/frete da compra
 - [x] Testes — domínio (snapshot + imutabilidade após mudança de produto), pagamento (sem dado sensível), integração (244), frontend
 - [x] Docs — ADR-037, database.md, api.md, PROGRESSO, este checklist
+
+## Integração Melhor Envio (ADR-054)
+
+> Provider logístico real (cotação + etiqueta + rastreio + cancelamento) plugado nas abstrações de frete, atrás da flag `Shipping.MelhorEnvioEnabled` (default ON). Docs em `docs/melhor-envio/`. Testes: 886 unit + 320 integração + 170 admin + 237 storefront verdes. Migration `AddMelhorEnvioCredential` aplicada.
+
+- [x] Config — `MelhorEnvioOptions` (Options Pattern, secrets por env var) + flag no catálogo + appsettings sandbox
+- [x] Cripto — `ISecretProtector`/`AesGcmSecretProtector` (AES-256-GCM) no namespace `Services/Vault`
+- [x] OAuth — `MelhorEnvioCredential` (tokens cifrados, conta única) + repo/EF + migration; `MelhorEnvioAuthService` (state assinado, exchange, refresh-ahead, disconnect); `MelhorEnvioController` (RBAC + callback anônimo)
+- [x] Cotação — `MelhorEnvioClient.CalculateAsync` + `MelhorEnvioShippingService` + `ShippingServiceSelector` por dentro do `ResilientShippingService`
+- [x] Etiqueta — `MelhorEnvioShippingProvider` (cart→checkout→generate; cancel) + `ShippingProviderSelector`; job diário de refresh no Worker
+- [x] RBAC — `ViewIntegrations`/`ManageIntegrations` (só Administrator na v1)
+- [x] Frontend admin — feature `integrations/melhor-envio` + tela (status/conectar/desconectar/ambiente) + nav + rota
+- [x] Frontend storefront — `ShippingPreview` exibe transportadora/serviço
+- [x] Testes — unit (cripto/entidade/auth/cotação/selector/provider), integração (controller/RBAC/state + happy-path OAuth com stub), frontend (página admin + display)
+- [x] Docs — ADR-054, docs/melhor-envio/ (PLANO/EXECUTADO/MELHORIAS-FUTURAS), PROGRESSO, este checklist

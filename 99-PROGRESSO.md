@@ -1308,3 +1308,19 @@ Branch `fix/correcoes-auditoria`. Detalhes completos em `docs/RELATORIO-CORRECOE
 - **#4 MFA/2FA TOTP:** feature nova (RFC 6238) — setup/confirm/disable + desafio no login + backup codes + mensagens específicas. Migração `AddAdminTwoFactor`. `deb648a`.
 - Testes: 821 unit + 313 integração verdes.
 - **Atenção produção:** cifrar `TwoFactorSecret`; app não auto-migra (rodar `dotnet ef database update` no deploy).
+
+---
+
+## Integração Melhor Envio (ADR-054, 2026-07-02)
+
+Provider logístico real (cotação + etiqueta + rastreio + cancelamento) plugado nas abstrações de frete existentes, atrás de feature flag. Docs detalhadas em `docs/melhor-envio/` (PLANO/EXECUTADO/MELHORIAS-FUTURAS).
+
+- **Fase 1** — `MelhorEnvioOptions` + flag `Shipping.MelhorEnvioEnabled` (default ON) + appsettings sandbox.
+- **Fase 2** — OAuth conta única: `ISecretProtector`/`AesGcmSecretProtector` (cripto AES-GCM), `MelhorEnvioCredential` (tokens cifrados) + migration `AddMelhorEnvioCredential` aplicada, `MelhorEnvioAuthService` (state assinado, refresh-ahead), `MelhorEnvioController`. RBAC `View/ManageIntegrations`.
+- **Fase 3** — cotação `MelhorEnvioShippingService` + `ShippingServiceSelector` (por flag) por dentro do `ResilientShippingService`.
+- **Fase 4** — etiqueta `MelhorEnvioShippingProvider` (cart→checkout→generate; cancel) + `ShippingProviderSelector` + job diário de refresh no Worker. Cadeia de frete Singleton→Scoped.
+- **Fase 5** — Admin: tela Integrações→Melhor Envio (status/conectar/desconectar).
+- **Fase 6** — Storefront: `ShippingPreview` exibe transportadora/serviço.
+- **Fase 7** — testes de integração (host real + stub HTTP): controller/RBAC/state + happy-path OAuth completo.
+- **Testes finais:** unit **886** + integração **320** + admin **170** + storefront **237** — todos verdes.
+- **Atenção produção:** definir env vars `MelhorEnvio__ClientId`/`__ClientSecret`/`__Sender:*` e `SecretProtection__Key` (32 bytes Base64); registrar o app no painel Melhor Envio (sandbox→homologação com URL de callback fixa); rodar `dotnet ef database update` no deploy.

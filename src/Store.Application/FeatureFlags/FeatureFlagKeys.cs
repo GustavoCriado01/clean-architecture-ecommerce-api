@@ -20,6 +20,13 @@ public static class FeatureFlagKeys
         public const string FallbackEstimatedQuoteEnabled = "Shipping.FallbackEstimatedQuoteEnabled";
         public const string ShipmentCreationEnabled = "Shipping.ShipmentCreationEnabled";
         public const string AutomaticShipmentCreationEnabled = "Shipping.AutomaticShipmentCreationEnabled";
+
+        /// <summary>
+        /// Kill switch da integração Melhor Envio (ADR-054). Ligada = Melhor Envio é o
+        /// provider de cotação/envio. Desligar degrada para o cálculo interno
+        /// (<c>ConfigurableShippingService</c>/<c>FakeShippingProvider</c>) sem quebrar o checkout.
+        /// </summary>
+        public const string MelhorEnvioEnabled = "Shipping.MelhorEnvioEnabled";
     }
 
     public static class Emails

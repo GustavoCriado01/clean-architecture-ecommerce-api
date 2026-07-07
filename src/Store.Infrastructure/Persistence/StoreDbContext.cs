@@ -60,6 +60,7 @@ public class StoreDbContext : DbContext
     public DbSet<Store.Domain.Newsletter.NewsletterSubscriber> NewsletterSubscribers => Set<Store.Domain.Newsletter.NewsletterSubscriber>();
     public DbSet<Store.Domain.Reviews.ProductReview> ProductReviews => Set<Store.Domain.Reviews.ProductReview>();
     public DbSet<Store.Domain.Reviews.ProductReviewReaction> ProductReviewReactions => Set<Store.Domain.Reviews.ProductReviewReaction>();
+    public DbSet<Store.Domain.Shipping.MelhorEnvioCredential> MelhorEnvioCredentials => Set<Store.Domain.Shipping.MelhorEnvioCredential>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

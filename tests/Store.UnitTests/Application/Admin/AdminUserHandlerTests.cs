@@ -306,9 +306,10 @@ public sealed class AdminUserHandlerTests : IDisposable
         roles.Should().HaveCount(5);
         roles.Single(r => r.Value == AdminRole.Administrator).Label.Should().Be("Administrador");
         roles.Single(r => r.Value == AdminRole.Administrator).Permissions.Should().NotBeEmpty();
-        // ADR-045/046 — Auditor: ViewAuditLog + ViewDataPrivacy + ViewFeatureFlags (leitura).
+        // ADR-045 + rbac fix (db54384): Auditor vê auditoria e LGPD; "Controles
+        // Operacionais" (Feature Flags) ficaram restritos ao Administrator.
         roles.Single(r => r.Value == AdminRole.Auditor).Permissions.Should()
-            .BeEquivalentTo(new[] { "ViewAuditLog", "ViewDataPrivacy", "ViewFeatureFlags" });
+            .BeEquivalentTo(new[] { "ViewAuditLog", "ViewDataPrivacy" });
     }
 
     [Fact]

@@ -1226,6 +1226,47 @@ denúncia/abuso, ordenação por úteis, fotos na avaliação, e-mail pedindo av
 
 ---
 
+## ADR-054 — Integração Melhor Envio (frete)
+
+**Contexto.** O frete era calculado por fórmula interna (`ConfigurableShippingService`) e a etiqueta
+por um provider fake. Faltava um provider logístico real (cotação + emissão/cancelamento de etiqueta +
+rastreio) plugável sem tocar no domínio, com feature flag para ligar/desligar. Docs em `docs/melhor-envio/`.
+
+**Decisão.**
+- **Encaixe nas abstrações existentes:** `IShippingService` (cotação) → `MelhorEnvioShippingService`;
+  `IShippingProvider` (etiqueta) → `MelhorEnvioShippingProvider`. Seletores (`ShippingServiceSelector`/
+  `ShippingProviderSelector`) escolhem Melhor Envio × interno em runtime pela flag
+  **`Shipping.MelhorEnvioEnabled`** (default ON, kill switch); ambos ficam por dentro dos decorators de
+  resiliência já existentes (timeout 3s + fallback estimado / pipeline de criação).
+- **OAuth conta única:** fluxo authorization_code; `state` anti-CSRF **assinado e stateless** (cifrado
+  por `ISecretProtector`, TTL 10min). Access token (~30d)/refresh (~45d) persistidos **cifrados** em
+  `MelhorEnvioCredential`; refresh-ahead on-demand + job diário no Worker. Callback anônimo protegido
+  pelo state. Endpoints `/api/integrations/melhor-envio` (`authorize-url`/`status`/`disconnect` RBAC,
+  `callback` anônimo).
+- **Cripto (`Services/Vault`):** o Vault existente é cofre de *alias de cartão*, então novo
+  **`ISecretProtector` + `AesGcmSecretProtector`** (AES-256-GCM, chave por env `SecretProtection__Key`,
+  fallback dev derivado) — determinístico entre API e Worker (o Data Protection padrão separa keyring
+  por app).
+- **RBAC** `ViewIntegrations`/`ManageIntegrations` (só Administrator na v1, herança automática).
+- **Cotação/etiqueta:** pacote único (dimensões padrão; peso = peso/item × qtd — dims reais por produto
+  são melhoria futura); escolhe a opção válida mais barata; etiqueta via cart→checkout→generate; erro
+  transitório re-lançado (pipeline re-tenta), recusa definitiva vira dado.
+- **Frontend:** Admin — tela Integrações→Melhor Envio (status/conectar/desconectar/ambiente). Storefront —
+  `ShippingPreview` exibe transportadora/serviço.
+
+**Por quê.** As duas abstrações de frete já existiam justamente para trocar o provider sem mexer no
+domínio. O `state` assinado evita estado de sessão no servidor. AES-GCM keyed por env resolve o
+compartilhamento de chave entre API e Worker que o Data Protection padrão não garante. Flag default-ON
+degrada para o cálculo interno sem quebrar o checkout.
+
+**Consequências.** Migration `AddMelhorEnvioCredential` criada e aplicada. Cadeia de frete passou de
+Singleton→Scoped (caminho ME depende de repo/auth scoped). Segredos por env var; `ClientId`/`ClientSecret`
+não commitados. Testes: unit 886 · integração 320 · admin 170 · storefront 237 (todos verdes). Melhorias
+futuras (`docs/melhor-envio/MELHORIAS-FUTURAS.md`): multi-conta, dims reais por produto, webhook de status,
+múltiplas opções no checkout, homologação com URL fixa, idempotência no carrinho do ME.
+
+---
+
 ## Resumo executivo
 
 | # | Decisão | Status |

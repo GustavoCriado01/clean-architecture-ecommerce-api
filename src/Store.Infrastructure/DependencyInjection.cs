@@ -84,6 +84,7 @@ public static class DependencyInjection
 
         // Feature Flags / Kill Switch (ADR-046).
         services.AddScoped<IFeatureFlagRepository, FeatureFlagRepository>();
+        services.AddScoped<IMelhorEnvioCredentialRepository, MelhorEnvioCredentialRepository>();
 
         // Exportação de dados do Admin (ADR-047).
         services.AddScoped<Store.Application.Exports.IAdminExportQueries, Exports.AdminExportQueries>();
@@ -143,6 +144,10 @@ public static class DependencyInjection
             .Bind(configuration.GetSection(PaymentGatewayOptions.SectionName));
         services.AddOptions<ShippingProviderOptions>()
             .Bind(configuration.GetSection(ShippingProviderOptions.SectionName));
+        services.AddOptions<MelhorEnvioOptions>()
+            .Bind(configuration.GetSection(MelhorEnvioOptions.SectionName));
+        services.AddOptions<ApplicationCommon.SecretProtectionOptions>()
+            .Bind(configuration.GetSection(ApplicationCommon.SecretProtectionOptions.SectionName));
         services.AddOptions<ApplicationCommon.ResilienceOptions>()
             .Bind(configuration.GetSection(ApplicationCommon.ResilienceOptions.SectionName));
         services.AddOptions<StorageOptions>()
@@ -165,16 +170,45 @@ public static class DependencyInjection
             client.Timeout = Timeout.InfiniteTimeSpan;
         });
 
-        // Frete: cálculo concreto + decorator de resiliência/fallback (ADR-039).
+        // Frete: seletor (Melhor Envio × interno por flag, ADR-054) + decorator de
+        // resiliência/fallback (ADR-039). Scoped porque o caminho Melhor Envio depende
+        // do auth service (DbContext/UnitOfWork scoped); o IFeatureFlagService é singleton.
         services.AddSingleton<ConfigurableShippingService>();
-        services.AddSingleton<IShippingService>(sp => new ResilientShippingService(
-            sp.GetRequiredService<ConfigurableShippingService>(),
+        services.AddScoped<Store.Infrastructure.Services.Shipping.MelhorEnvio.MelhorEnvioShippingService>();
+        services.AddScoped<IShippingService>(sp => new ResilientShippingService(
+            new ShippingServiceSelector(
+                sp.GetRequiredService<Store.Application.FeatureFlags.IFeatureFlagService>(),
+                sp.GetRequiredService<Store.Infrastructure.Services.Shipping.MelhorEnvio.MelhorEnvioShippingService>(),
+                sp.GetRequiredService<ConfigurableShippingService>(),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<ShippingServiceSelector>>()),
             sp.GetRequiredService<IResilienceExecutor>(),
             sp.GetRequiredService<IOptionsMonitor<ApplicationCommon.ExternalIntegrationsOptions>>(),
             sp.GetRequiredService<IOptionsMonitor<ShippingOptions>>(),
             sp.GetRequiredService<Store.Application.FeatureFlags.IFeatureFlagService>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<ResilientShippingService>>()));
-        services.AddSingleton<IShippingProvider, FakeShippingProvider>();
+        // Provider logístico: seletor Melhor Envio × interno por flag (ADR-054). Scoped
+        // porque o caminho Melhor Envio depende de order repo/auth service (DbContext scoped).
+        services.AddSingleton<FakeShippingProvider>();
+        services.AddScoped<Store.Infrastructure.Services.Shipping.MelhorEnvio.MelhorEnvioShippingProvider>();
+        services.AddScoped<IShippingProvider>(sp => new ShippingProviderSelector(
+            sp.GetRequiredService<Store.Application.FeatureFlags.IFeatureFlagService>(),
+            sp.GetRequiredService<Store.Infrastructure.Services.Shipping.MelhorEnvio.MelhorEnvioShippingProvider>(),
+            sp.GetRequiredService<FakeShippingProvider>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<ShippingProviderSelector>>()));
+
+        // Melhor Envio (ADR-054): proteção de segredos + cliente OAuth tipado + auth service.
+        services.AddSingleton<Store.Application.Abstractions.Services.ISecretProtector,
+            Store.Infrastructure.Services.Vault.AesGcmSecretProtector>();
+        services.AddHttpClient<Store.Infrastructure.Services.Shipping.MelhorEnvio.MelhorEnvioClient>((sp, client) =>
+        {
+            var opt = sp.GetRequiredService<IOptions<MelhorEnvioOptions>>().Value;
+            client.BaseAddress = new Uri(opt.NormalizedBaseUrl + "/");
+            client.Timeout = TimeSpan.FromSeconds(opt.TimeoutSeconds);
+            client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", opt.UserAgent);
+            client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json");
+        });
+        services.AddScoped<Store.Application.Abstractions.Services.IMelhorEnvioAuthService,
+            Store.Infrastructure.Services.Shipping.MelhorEnvio.MelhorEnvioAuthService>();
         services.AddSingleton<IPaymentGateway, FakePaymentGateway>();
         services.AddSingleton<ITrackingProvider, FakeTrackingProvider>();
 

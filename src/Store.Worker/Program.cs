@@ -127,6 +127,13 @@ RecurringJob.AddOrUpdate<RetryShipmentCreationJob>(
     "*/5 * * * *",
     new RecurringJobOptions { TimeZone = brasilTz });
 
+// Mantém o token do Melhor Envio válido proativamente (ADR-054), diariamente às 4h.
+RecurringJob.AddOrUpdate<MelhorEnvioTokenRefreshJob>(
+    "melhor-envio-token-refresh",
+    job => job.RunAsync(CancellationToken.None),
+    "0 4 * * *",
+    new RecurringJobOptions { TimeZone = brasilTz });
+
 // Re-tenta estornos pendentes/falhos (a cada 10 min).
 RecurringJob.AddOrUpdate<RetryFailedRefundsJob>(
     "retry-failed-refunds",

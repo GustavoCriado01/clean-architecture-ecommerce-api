@@ -128,5 +128,12 @@ public enum Permission
     /// (atendimento modera avaliações).
     /// </summary>
     ViewReviews = 200,
-    ManageReviews = 201
+    ManageReviews = 201,
+
+    /// <summary>
+    /// Integrações externas (ADR-054): Melhor Envio etc. <c>View</c> lê o status da
+    /// conexão; <c>Manage</c> autoriza/desconecta. Só Administrator na v1 (herança automática).
+    /// </summary>
+    ViewIntegrations = 210,
+    ManageIntegrations = 211
 }
