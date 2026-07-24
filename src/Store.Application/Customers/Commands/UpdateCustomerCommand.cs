@@ -7,7 +7,7 @@ using Store.Domain.ValueObjects;
 
 namespace Store.Application.Customers.Commands;
 
-public sealed record UpdateCustomerCommand(Guid CustomerId, string Name, string Email, string Phone) : ICommand;
+public sealed record UpdateCustomerCommand(Guid CustomerId, string Name, string Email, string? Phone = null) : ICommand;
 
 internal sealed class UpdateCustomerCommandValidator : AbstractValidator<UpdateCustomerCommand>
 {
@@ -16,8 +16,10 @@ internal sealed class UpdateCustomerCommandValidator : AbstractValidator<UpdateC
         RuleFor(x => x.CustomerId).NotEmpty();
         RuleFor(x => x.Name).NotEmpty().Length(3, 200);
         RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(254);
-        RuleFor(x => x.Phone).NotEmpty()
+        // Telefone opcional: valida o formato apenas quando informado (opcional ≠ inválido).
+        RuleFor(x => x.Phone)
             .Matches(@"^[1-9][0-9]9[0-9]{8}$")
+            .When(x => !string.IsNullOrWhiteSpace(x.Phone))
             .WithMessage("Telefone inválido. Informe um celular com DDD: (00) 00000-0000.");
     }
 }

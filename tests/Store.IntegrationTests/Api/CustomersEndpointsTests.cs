@@ -36,13 +36,27 @@ public sealed class CustomersEndpointsTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task RegisterCustomer_WithoutPhone_Returns400()
+    public async Task RegisterCustomer_WithoutPhone_Returns201()
     {
-        // Fase 14: Phone passou a ser obrigatório.
+        // Débito técnico: telefone passou a ser OPCIONAL. Cadastro sem telefone é válido.
         Anonymous();
         var response = await Client.PostAsJsonAsync(
             "/api/customers",
             new { Name = "Ana", Email = UniqueEmail("nophone") });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var id = await ReadIdAsync(response);
+        id.Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public async Task RegisterCustomer_InvalidPhone_Returns400()
+    {
+        // Opcional ≠ inválido: se informado, o formato ainda é validado.
+        Anonymous();
+        var response = await Client.PostAsJsonAsync(
+            "/api/customers",
+            new { Name = "Ana", Email = UniqueEmail("badphone"), Phone = "123" });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var body = await response.Content.ReadAsStringAsync();

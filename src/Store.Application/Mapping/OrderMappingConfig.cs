@@ -37,11 +37,15 @@ public sealed class OrderMappingConfig : IRegister
             .Map(dest => dest.Discount, src => src.Discount.ToDto())
             .Map(dest => dest.Total, src => src.Total.ToDto())
             .Map(dest => dest.CreatedAt, src => new DateTimeOffset(
-                DateTime.SpecifyKind(src.CreatedAt, DateTimeKind.Utc)));
+                DateTime.SpecifyKind(src.CreatedAt, DateTimeKind.Utc)))
+            .Map(dest => dest.UpdatedAt, src => new DateTimeOffset(
+                DateTime.SpecifyKind(src.UpdatedAt, DateTimeKind.Utc)));
 
         config.NewConfig<Order, OrderSummaryDto>()
             .Map(dest => dest.Total, src => src.Total.ToDto())
             .Map(dest => dest.CreatedAt, src => new DateTimeOffset(
-                DateTime.SpecifyKind(src.CreatedAt, DateTimeKind.Utc)));
+                DateTime.SpecifyKind(src.CreatedAt, DateTimeKind.Utc)))
+            .Map(dest => dest.UpdatedAt, src => new DateTimeOffset(
+                DateTime.SpecifyKind(src.UpdatedAt, DateTimeKind.Utc)));
     }
 }

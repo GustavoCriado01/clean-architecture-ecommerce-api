@@ -192,7 +192,7 @@ public sealed class CustomersController : ControllerBase
         User.HasPermission(Permission.ViewCustomers) || _currentUser.UserId == resourceCustomerId;
 }
 
-public sealed record UpdateCustomerRequest(string Name, string Email, string Phone);
+public sealed record UpdateCustomerRequest(string Name, string Email, string? Phone);
 
 public sealed record AddCustomerAddressRequest(
     string Street,

@@ -22,4 +22,7 @@ public sealed record OrderDto(
     OrderCouponDto? Coupon,
     OrderShippingDto Shipping,
     OrderStatus Status,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    // Última atividade relevante do pedido (transição de status ou rastreio). Igual a
+    // CreatedAt quando o pedido nunca foi alterado. Exibido como "Atualizado em…" na UI.
+    DateTimeOffset UpdatedAt);

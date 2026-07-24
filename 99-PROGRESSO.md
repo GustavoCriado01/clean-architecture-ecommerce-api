@@ -1324,3 +1324,35 @@ Provider logístico real (cotação + etiqueta + rastreio + cancelamento) plugad
 - **Fase 7** — testes de integração (host real + stub HTTP): controller/RBAC/state + happy-path OAuth completo.
 - **Testes finais:** unit **886** + integração **320** + admin **170** + storefront **237** — todos verdes.
 - **Atenção produção:** definir env vars `MelhorEnvio__ClientId`/`__ClientSecret`/`__Sender:*` e `SecretProtection__Key` (32 bytes Base64); registrar o app no painel Melhor Envio (sandbox→homologação com URL de callback fixa); rodar `dotnet ef database update` no deploy.
+
+---
+
+## Débitos técnicos — telefone nullable + Order.UpdatedAt (2026-07-24)
+
+Card `[FIX] Débitos técnicos e de documentação`. Planejamento e artefatos em
+`docs/features/fixes/debitos_tecnicos/` (reunião de alinhamento + 4 artefatos + scrum board).
+Mudanças subtrativas e retrocompatíveis; nenhum pedido histórico foi tocado; sem VO novo (veto CTO).
+
+- **Telefone opcional (`Customer.Phone` → `string?`):** `SetPhone(string?)` aceita ausência (vazio→null)
+  mas mantém a validação de formato quando preenchido (opcional ≠ inválido). Construtor com telefone
+  opcional; `Anonymize()` grava `null` em vez do placeholder `"00000000000"`. Validators dos 3 commands
+  (`CreateCustomerCommand`, `UpdateCustomerCommand`, `RegisterCommand`) usam `.When(preenchido)`.
+- **Migration `MakeCustomerPhoneNullable`:** `DROP NOT NULL` (metadados, sem lock perceptível) +
+  `DROP DEFAULT` (remove o `''` herdado de `AddCustomerPhone`) + normalização `UPDATE '' → NULL`.
+  `Down` seguro (backfill `NULL → ''` antes de reaplicar `NOT NULL`).
+- **`Order.UpdatedAt` no contrato:** adicionado a `OrderDto` e `OrderSummaryDto` (mapeamento Mapster com
+  `SpecifyKind(Utc)`, igual ao `CreatedAt`). A propriedade já existia/persistia — foi só exposição.
+  Adição retrocompatível.
+- **Contrato de cliente alinhado:** `CustomerDto.Phone` e `CustomerSummaryDto.Phone` → `string?`;
+  `UpdateCustomerRequest.Phone` → `string?`.
+- **Código morto:** `OrderStatus.Refunded` **mantido** (compat. `OrderStatusHistory`, documentado). O
+  endpoint `POST /orders/{id}/refund` (`RefundOrderCommand`) **continua vivo** — nada removido no olho.
+- **Testes:** `Constructor_WithoutPhone_SetsNull`, `SetPhone_EmptyOrNull_ClearsToNull` (Theory) e o teste de
+  integração invertido para `RegisterCustomer_WithoutPhone_Returns201` + `RegisterCustomer_InvalidPhone_Returns400`.
+- **Verificação:** `dotnet build` 0 erros/0 avisos; **889 testes unitários** + **321 de integração**
+  (Testcontainers) verdes. Migration aplicada no banco de dev e conferida: `Phone` `is_nullable=YES`,
+  sem `column_default`, `0` linhas com `Phone=''`.
+- **Atenção produção:** rodar `dotnet ef database update` no deploy para aplicar `MakeCustomerPhoneNullable`.
+- **Débito pré-existente CORRIGIDO na mesma sessão:** 8 avisos `CS8618` no ctor privado de
+  `OrderAddressSnapshot` — resolvidos inicializando as props não-anuláveis com `null!` (padrão do
+  `CustomerSnapshot`). Clean build 0 avisos.

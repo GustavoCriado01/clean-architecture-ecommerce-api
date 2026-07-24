@@ -13,7 +13,7 @@ namespace Store.Application.Auth.Commands;
 public sealed record RegisterCommand(
     string Name,
     string Email,
-    string Phone,
+    string? Phone,
     string Password,
     string ConfirmPassword,
     // LGPD (ADR-045): aceite obrigatório de Termos/Política; marketing opt-in opcional.
@@ -32,8 +32,10 @@ internal sealed class RegisterCommandValidator : AbstractValidator<RegisterComma
     {
         RuleFor(x => x.Name).NotEmpty().Length(3, 200);
         RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(254);
-        RuleFor(x => x.Phone).NotEmpty()
+        // Telefone opcional: valida o formato apenas quando informado (opcional ≠ inválido).
+        RuleFor(x => x.Phone)
             .Matches(@"^[1-9][0-9]9[0-9]{8}$")
+            .When(x => !string.IsNullOrWhiteSpace(x.Phone))
             .WithMessage("Telefone inválido. Informe um celular com DDD: (00) 00000-0000.");
         RuleFor(x => x.Password).NotEmpty()
             .Matches(StrongPassword)

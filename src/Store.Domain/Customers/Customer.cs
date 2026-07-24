@@ -22,7 +22,8 @@ public sealed class Customer : AggregateRoot, ISoftDeletable
 
     public string Name { get; private set; } = null!;
     public Email Email { get; private set; } = null!;
-    public string Phone { get; private set; } = null!;
+    /// <summary>Telefone celular (opcional). Null quando o cliente não informou. Validado quando presente.</summary>
+    public string? Phone { get; private set; }
     /// <summary>Documento fiscal (CPF/CNPJ). Opcional — LGPD: não expor em endpoints públicos.</summary>
     public string? Document { get; private set; }
     /// <summary>Natureza do cadastro (PF/PJ). Opcional.</summary>
@@ -107,7 +108,7 @@ public sealed class Customer : AggregateRoot, ISoftDeletable
 
     private Customer() { }
 
-    public Customer(string name, Email email, string phone, DateTime? now = null)
+    public Customer(string name, Email email, string? phone = null, DateTime? now = null)
     {
         if (email is null) throw new DomainException("E-mail é obrigatório.");
         SetName(name);
@@ -184,7 +185,7 @@ public sealed class Customer : AggregateRoot, ISoftDeletable
 
         Name = "Cliente Anonimizado";
         Email = new Email($"deleted-customer-{Id:N}@anonymous.local");
-        Phone = "00000000000"; // placeholder válido p/ a coluna obrigatória; não é dado real
+        Phone = null; // coluna agora é nullable: ausência real em vez de placeholder
         Document = null;
         Type = null;
 
@@ -212,10 +213,18 @@ public sealed class Customer : AggregateRoot, ISoftDeletable
         Email = email ?? throw new DomainException("E-mail é obrigatório.");
     }
 
-    public void SetPhone(string phone)
+    /// <summary>
+    /// Define o telefone (opcional). Ausência (null/vazio/branco) é permitida e
+    /// normalizada para null. Quando preenchido, o formato continua obrigatório
+    /// (celular BR com DDD) — opcional ≠ inválido.
+    /// </summary>
+    public void SetPhone(string? phone)
     {
         if (string.IsNullOrWhiteSpace(phone))
-            throw new DomainException("Telefone é obrigatório.");
+        {
+            Phone = null;
+            return;
+        }
         var digits = OnlyDigits(phone);
         if (!PhoneRegex.IsMatch(digits))
             throw new DomainException(InvalidPhoneMessage);

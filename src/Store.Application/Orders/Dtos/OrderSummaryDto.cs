@@ -9,4 +9,6 @@ public sealed record OrderSummaryDto(
     Guid CustomerId,
     MoneyDto Total,
     OrderStatus Status,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    // Última atividade relevante do pedido (transição de status ou rastreio).
+    DateTimeOffset UpdatedAt);

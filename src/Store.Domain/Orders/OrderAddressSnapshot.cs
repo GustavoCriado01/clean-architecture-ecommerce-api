@@ -24,7 +24,19 @@ public sealed class OrderAddressSnapshot : ValueObject
     public string ZipCode { get; }
     public string Country { get; }
 
-    private OrderAddressSnapshot() { }
+    // Construtor do EF (materialização). Inicializa as props não-anuláveis com null!
+    // — o EF preenche os valores reais ao hidratar. Mesmo padrão de CustomerSnapshot.
+    private OrderAddressSnapshot()
+    {
+        RecipientName = null!;
+        Street = null!;
+        Number = null!;
+        Neighborhood = null!;
+        City = null!;
+        State = null!;
+        ZipCode = null!;
+        Country = null!;
+    }
 
     public OrderAddressSnapshot(
         string recipientName,

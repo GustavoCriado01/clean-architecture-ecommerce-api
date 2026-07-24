@@ -23,8 +23,10 @@ internal sealed class CustomerConfiguration : IEntityTypeConfiguration<Customer>
         // permitir novo cadastro com o mesmo e-mail após remoção do cliente.
         builder.HasIndex(c => c.Email).IsUnique().HasFilter("\"IsDeleted\" = false");
 
+        // Telefone opcional (débito técnico — telefone nullable). A coluna deixa de
+        // ser NOT NULL e não tem mais defaultValue "": ausência é representada por NULL.
+        // Formato continua validado no domínio (SetPhone) quando preenchido.
         builder.Property(c => c.Phone)
-            .IsRequired()
             .HasMaxLength(20);
 
         // Perfil fiscal opcional (ADR-037). LGPD: não exposto em endpoints públicos.

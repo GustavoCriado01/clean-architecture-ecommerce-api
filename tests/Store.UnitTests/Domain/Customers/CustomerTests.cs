@@ -84,11 +84,17 @@ public class CustomerTests
     // ---- Phone (Fase 14) -------------------------------------------------
 
     [Fact]
-    public void Constructor_WithoutPhone_Throws()
+    public void Constructor_WithoutPhone_SetsNull()
     {
-        Action act = () => new global::Store.Domain.Customers.Customer(
+        // Débito técnico: telefone é opcional. Ausência (vazio) é aceita e normalizada para null.
+        var empty = new global::Store.Domain.Customers.Customer(
             "Ana", new global::Store.Domain.ValueObjects.Email("ana@example.com"), "");
-        act.Should().Throw<DomainException>().WithMessage("*Telefone*");
+        empty.Phone.Should().BeNull();
+
+        // Omitir o parâmetro (default null) também é válido.
+        var omitted = new global::Store.Domain.Customers.Customer(
+            "Ana", new global::Store.Domain.ValueObjects.Email("ana@example.com"));
+        omitted.Phone.Should().BeNull();
     }
 
     [Fact]
@@ -139,6 +145,19 @@ public class CustomerTests
         var c = SampleCustomer();
         Action act = () => c.SetPhone("abc");
         act.Should().Throw<DomainException>();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void SetPhone_EmptyOrNull_ClearsToNull(string? input)
+    {
+        // Telefone opcional: ausência limpa o valor para null, sem lançar.
+        var c = SampleCustomer();
+        c.Phone.Should().NotBeNull();
+        c.SetPhone(input);
+        c.Phone.Should().BeNull();
     }
 
     // ---- Email confirmation (Fase 14) ------------------------------------
