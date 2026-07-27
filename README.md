@@ -168,6 +168,10 @@ ASPNETCORE_ENVIRONMENT=Development dotnet run --project src/Store.Api
 
 Swagger em [http://localhost:5295/swagger](http://localhost:5295/swagger). Health em `/health`, `/health/ready`, `/health/live`.
 
+> 💡 **Dados de demonstração (dev):** com a API no ar, rode `python scripts/seed_demo.py`
+> (ajuste `BASE_URL` conforme a porta) para popular catálogo, clientes e pedidos pagos —
+> o suficiente para o Dashboard do admin exibir indicadores. Veja o cabeçalho do script.
+
 Para obter um token mock (apenas Development):
 
 ```bash
