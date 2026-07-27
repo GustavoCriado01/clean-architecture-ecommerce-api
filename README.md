@@ -27,6 +27,14 @@ API REST de e-commerce construída em camadas (Domain / Application / Infrastruc
 
 ---
 
+## 📸 Swagger / OpenAPI
+
+![Swagger UI da Store API](docs/screenshots/01-swagger.png)
+
+> Documentação interativa (OAS 3.0) com botão **Authorize** (JWT) e cadeado por endpoint protegido, servida em `/swagger` no ambiente de Development.
+
+---
+
 ## 🚀 Funcionalidades
 
 - 📦 **Catálogo** — categorias e produtos (CRUD admin, busca textual, gestão de estoque, múltiplas imagens por produto com imagem principal).
