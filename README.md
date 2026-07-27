@@ -6,19 +6,24 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?logo=postgresql&logoColor=white)
 ![EF Core](https://img.shields.io/badge/EF%20Core-8-512BD4)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-310%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-1210%20passing-brightgreen)
 ![Build](https://img.shields.io/badge/build-passing-brightgreen)
-![License](https://img.shields.io/badge/license-portfolio-lightgrey)
+![License](https://img.shields.io/badge/license-MIT-blue)
 
-> **Frontend em repositório separado** (privado): `GustavoCriado01/ecommerce-frontend`
+> **Frontend em repositório separado:** **[GustavoCriado01/ecommerce-frontend](https://github.com/GustavoCriado01/ecommerce-frontend)**
 > (Storefront + Admin em React/TypeScript/Vite). Este repositório contém **apenas o backend
 > (.NET 8 + Worker)**. Os dois conversam via API REST (`X-Correlation-Id` ponta a ponta).
+
+> ⚠️ **Status: projeto descontinuado (2026), mantido como portfólio.** O encerramento foi uma
+> **decisão de negócio** após leitura de mercado — não limitação técnica: no fim o backend estava
+> com build limpo e **1210 testes verdes**. O racional completo está em
+> [`PROJECT-CLOSED.md`](PROJECT-CLOSED.md).
 
 ---
 
 ## ✨ Em uma linha
 
-API REST de e-commerce construída em camadas (Domain / Application / Infrastructure / Api), com regras de negócio dentro do domínio (não em serviços anêmicos), banco PostgreSQL via EF Core (code-first), 33 endpoints documentados em Swagger, JWT, **310 testes verdes** e pacote pronto para deploy em Azure App Service / Container Apps.
+API REST de e-commerce construída em camadas (Domain / Application / Infrastructure / Api), com regras de negócio dentro do domínio (não em serviços anêmicos), banco PostgreSQL via EF Core (code-first), dezenas de endpoints documentados em Swagger, JWT, **1210 testes verdes** e pacote pronto para deploy em Azure App Service / Container Apps.
 
 ---
 
@@ -118,8 +123,8 @@ Detalhes em [docs/architecture.md](docs/architecture.md).
 │   ├── Store.Api/                 # Controllers, Auth, Middleware, Program.cs
 │   └── Store.Worker/              # Hangfire: jobs diários + fila "emails"
 ├── tests/
-│   ├── Store.UnitTests/           # 244 testes (Domain + Application)
-│   └── Store.IntegrationTests/    # 66 testes (API + DB via Testcontainers)
+│   ├── Store.UnitTests/           # 889 testes (Domain + Application)
+│   └── Store.IntegrationTests/    # 321 testes (API + DB via Testcontainers)
 ├── docs/
 │   ├── architecture.md            # Camadas, agregados, fluxo de request
 │   ├── api.md                     # 33 endpoints + ProblemDetails
@@ -215,11 +220,11 @@ dotnet test Store.sln --nologo
 
 | Suite | Quantidade | Tempo |
 |---|---|---|
-| 🧪 Unitários (Domain + Application) | **809** ✅ | ~2 s |
-| 🔌 Integração (API + DB) | **304** ✅ | ~1 min |
-| **Total backend** | **1113 verdes** | |
+| 🧪 Unitários (Domain + Application) | **889** ✅ | ~2 s |
+| 🔌 Integração (API + DB) | **321** ✅ | ~1 min |
+| **Total backend** | **1210 verdes** | |
 
-Frontend: **220** (storefront) + **162** (admin) testes verdes.
+Frontend: **237** (storefront) + **170** (admin) testes verdes.
 
 Cobertura, helpers (`PostgresFixture`, `CustomWebApplicationFactory`, `AuthTokenHelper`, `IntegrationTestBase`) e estratégia de testes em [docs/testing.md](docs/testing.md).
 
@@ -290,7 +295,7 @@ Nenhum desses bloqueia o uso do projeto — são evoluções pós-portfólio:
 
 ## 📜 Licença
 
-Projeto pessoal / portfólio. Sem licença formal — entre em contato antes de reutilizar comercialmente.
+Licenciado sob a **[Licença MIT](LICENSE)** — livre para estudar, usar e adaptar, com atribuição.
 
 ---
 
