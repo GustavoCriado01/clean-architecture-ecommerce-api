@@ -105,3 +105,43 @@ Antes de encerrar, atualize obrigatoriamente:
 - Checklist da fase atual
 
 Se não conseguir atualizar arquivos, mostre no terminal/chat o conteúdo que deveria ser salvo.
+
+---
+
+## 🎫 Ticket-Driven Development (Trello via MCP) — Regras de Ouro
+
+> **Toda alteração de código precisa estar atrelada a um card** — existente ou novo. Sem card, não se
+> escreve código. A política completa está em **[`TRELLO-CARD-POLICY.md`](./TRELLO-CARD-POLICY.md)**:
+> leia esse arquivo antes de criar ou mover qualquer card.
+>
+> Board **Loja Virtual** (https://trello.com/b/dxF9h0hs/loja-virtual), listas
+> **A fazer** → **Em andamento** → **Concluído**. Se o conector do Trello **não** estiver disponível na
+> sessão, avise o usuário e **não invente** que criou/moveu cards — pare e peça a conexão.
+
+Resumo do fluxo, para todo pedido que implique **mudança de código**:
+
+1. **Classificar** como **FEATURE** ou **FIX**.
+   - Perguntas, exploração de código, dúvidas e leitura **não** disparam este fluxo.
+2. **Procurar card existente** no board (`trelloSearch` / `trelloReadCard`). Só criar um novo se nada
+   cobrir o pedido — se for parte de um card maior, marcar o item no checklist dele.
+3. **Criar o card** em **A fazer** quando necessário, seguindo a anatomia da política:
+   - Título prefixado por `[FEATURE]` ou `[FIX]`.
+   - Descrição com `**Responsável:** Gustavo Lira`, prioridade e **escopo técnico**: camadas afetadas
+     (Domain / Application / Infrastructure / Api / Worker), migration necessária, impacto no contrato
+     REST consumido pelos frontends e efeito em feature flags ou integrações externas.
+   - **Duas etiquetas:** prioridade (🟢 baixa · 🟡 média · 🔴 alta) + tipo (🔵 FEATURE · 🟠 FIX).
+   - **Checklist "Etapas"** com os passos até a conclusão.
+4. **Apresentar o plano de execução no chat** e **aguardar aprovação explícita** ("pode ir").
+   Não escrever código antes disso.
+5. Ao ser aprovado, **mover o card para Em andamento**.
+6. **Desenvolver** o código C#/.NET respeitando a Clean Architecture existente, sem quebrar o contrato
+   REST consumido pelos frontends (storefront/admin).
+7. **Testar**: `dotnet build` e `dotnet test` (unit + integração relevantes). Só é "concluído" com testes verdes.
+8. Ao finalizar, **mover o card para Concluído**, registrar `**Concluído em:** AAAA-MM-DD` na descrição,
+   marcar o checklist e resumir no chat o que foi feito + link do card.
+
+**Regras de segurança do fluxo:**
+- Uma tarefa = um card. Não agrupar mudanças não relacionadas.
+- Sem aprovação → o card fica em **A fazer** e nada é desenvolvido.
+- Se o teste falhar e não der pra corrigir, **relatar honestamente** e manter o card em **Em andamento** — nunca mover pra Concluído algo que não passou.
+- Bug achado durante outra tarefa vira card próprio; não se resolve de carona.
